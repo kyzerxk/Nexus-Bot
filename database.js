@@ -87,6 +87,18 @@ db.exec(`
     PRIMARY KEY (guild_id, level)
   );
 
+  -- Lien grade du site (Apprenti, Membre, ..., Staff) ↔ rôle Discord.
+  -- Configurable via /grade-role set. Sert dans les deux sens :
+  --  - site → Discord : le bot applique le bon rôle selon le grade du site
+  --  - Discord → site : si un staff change ce rôle à la main sur Discord,
+  --    le grade est remonté sur le site
+  CREATE TABLE IF NOT EXISTS grade_roles (
+    guild_id TEXT NOT NULL,
+    grade    TEXT NOT NULL,
+    role_id  TEXT NOT NULL,
+    PRIMARY KEY (guild_id, grade)
+  );
+
   -- Économie serveur
   CREATE TABLE IF NOT EXISTS economy (
     guild_id    TEXT NOT NULL,

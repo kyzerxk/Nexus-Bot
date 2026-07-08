@@ -20,6 +20,8 @@ const {
 
 const quotatApi = require('./quotat-api');
 const { linkCommand, handleLinkCommand } = require('./link');
+const { gradeRoleCommand, handleGradeRoleCommand } = require('./grade-role');
+const { syncRolesFromSite, syncGradeFromMember } = require('./grade-sync');
 const { calculerRessources, formatResultat, rechercherItem, CRAFTS } = require('./craftCalculator');
 const { trollCommand, handleTrollCommand } = require('./troll');
 const { handleInsulteMessage } = require('./insulte');
@@ -363,7 +365,7 @@ async function enregistrerCommandes() {
         setCommand.toJSON(), leaveCommand.toJSON(), adminCommand.toJSON(), vocalCommand.toJSON(),
         packCommand.toJSON(), commandeCommand.toJSON(), musiqueCommand.toJSON(),
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
-        ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON()
+        ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -400,18 +402,26 @@ client.once(Events.ClientReady, async () => {
   setInterval(() => {
     syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));
   }, 5 * 60_000);
+
+  // Synchronise les rôles Discord à partir du grade défini sur le site
+  syncRolesFromSite(client).catch(err => console.error('Erreur sync rôles (site → Discord) :', err));
+  setInterval(() => {
+    syncRolesFromSite(client).catch(err => console.error('Erreur sync rôles (site → Discord) :', err));
+  }, 5 * 60_000);
 });
 
 client.on('guildMemberUpdate', async (oldMember, newMember) => {
   const hadRole = oldMember.roles.cache.has(QUOTAT_VISIBLE_ROLE_ID);
   const hasRole = newMember.roles.cache.has(QUOTAT_VISIBLE_ROLE_ID);
-  if (hadRole === hasRole) return;
+  if (hadRole !== hasRole) {
+    const quotat = quotats[newMember.guild.id];
+    if (quotat && !quotat.closed) {
+      await updateQuotatMessage(newMember.guild, quotat);
+      saveQuotats(quotats);
+    }
+  }
 
-  const quotat = quotats[newMember.guild.id];
-  if (!quotat || quotat.closed) return;
-
-  await updateQuotatMessage(newMember.guild, quotat);
-  saveQuotats(quotats);
+  syncGradeFromMember(oldMember, newMember).catch(err => console.error('Erreur sync grade (Discord → site) :', err));
 });
 
 // ── Anti-raid ────────────────────────────────────────────────────────────────
@@ -471,6 +481,15 @@ client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'link') return;
   await handleLinkCommand(interaction).catch(err => {
     console.error('Erreur /link :', err);
+    if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
+  });
+});
+
+// ── /grade-role ──────────────────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== 'grade-role') return;
+  await handleGradeRoleCommand(interaction).catch(err => {
+    console.error('Erreur /grade-role :', err);
     if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
   });
 });
