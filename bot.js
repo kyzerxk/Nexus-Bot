@@ -35,6 +35,7 @@ const { musiqueCommand, handleMusiqueCommand } = require('./musique');
 const { configCommand, handleConfigCommand } = require('./config');
 const { warnCommand, handleWarnCommand, sendModLog } = require('./moderation');
 const { niveauCommand, handleNiveauCommand, handleMessageXp, tickVoiceXp } = require('./niveaux');
+const { syncActivity } = require('./sync-activity');
 const { ecoCommand, handleEcoCommand } = require('./economie');
 const { autoroleCommand, handleAutoroleCommand, handleAutoroleSelect } = require('./autorole');
 const { handleGuildMemberAdd } = require('./antiraid');
@@ -244,102 +245,6 @@ async function updateQuotatMessage(guild, quotat) {
   return true;
 }
 
-// ── Panneau de quota (relié au site / API) ─────────────────────────────────
-// Le panneau est un message persistant qui affiche l'état du quota actif
-// (items demandés + déclarations) et se met a jour a chaque action /quotat.
-function formatQuotatClaimLine(claim) {
-  const icons = { validated: '✅', pending: '⌛', rejected: '❌' };
-  const icon = icons[claim.status] || '•';
-  const label = { validated: 'validé', pending: 'en attente', rejected: 'rejeté' }[claim.status] || claim.status;
-  return `${icon} ${claim.username}${claim.discord_id ? ` (<@${claim.discord_id}>)` : ''} — ${label}`;
-}
-
-function buildQuotatPanelEmbed(apiData) {
-  const quota = apiData?.active_quota;
-
-  if (!quota) {
-    return new EmbedBuilder()
-      .setTitle('📦 Nexus Bot-Quotas')
-      .setDescription('_Aucun quota actif pour le moment._')
-      .setColor(0x5865f2)
-      .setTimestamp();
-  }
-
-  const itemLines = quota.items?.length
-    ? quota.items.map(item => `• **${item.quantity}x** ${item.resource_name}`).join('\n')
-    : '_Aucun item ajouté pour le moment._';
-
-  const claims = apiData.claims || [];
-  const claimLines = claims.length
-    ? claims.map(formatQuotatClaimLine).join('\n')
-    : '_Personne n\'a encore déclaré._';
-
-  const validatedCount = claims.filter(c => c.status === 'validated').length;
-  const pendingCount = claims.filter(c => c.status === 'pending').length;
-
-  return new EmbedBuilder()
-    .setTitle(`📦 Nexus Bot-Quotas — n°${quota.week_number}`)
-    .setDescription(
-      `**Période :** ${quota.week_start} → ${quota.week_end}\n\n` +
-      `**Items demandés :**\n${itemLines}\n\n` +
-      `**Déclarations :**\n${claimLines}`
-    )
-    .setColor(0x5865f2)
-    .setFooter({ text: `${validatedCount} validé(s) • ${pendingCount} en attente — Clique sur le bouton quand ton quota est prêt.` })
-    .setTimestamp();
-}
-
-function buildQuotatPanelRow(hasActiveQuota) {
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('quotat_ready').setLabel('✅  Quota prêt').setStyle(ButtonStyle.Success).setDisabled(!hasActiveQuota),
-    new ButtonBuilder().setCustomId('quotat_panel_refresh').setLabel('🔄  Actualiser').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('quotat_close').setLabel('🔒  Fermer le quota').setStyle(ButtonStyle.Danger).setDisabled(!hasActiveQuota)
-  );
-}
-
-function getQuotatPanel(guildId) {
-  return quotats[guildId]?.panel || null;
-}
-
-function setQuotatPanel(guildId, panel) {
-  if (!quotats[guildId]) quotats[guildId] = {};
-  quotats[guildId].panel = panel;
-  saveQuotats(quotats);
-}
-
-function clearQuotatPanel(guildId) {
-  if (quotats[guildId]) delete quotats[guildId].panel;
-  saveQuotats(quotats);
-}
-
-async function createQuotatPanel(interaction) {
-  const apiData = await quotatApi.listClaims();
-  const embed = buildQuotatPanelEmbed(apiData);
-  const row = buildQuotatPanelRow(Boolean(apiData.active_quota));
-
-  const message = await interaction.channel.send({ embeds: [embed], components: [row] });
-  setQuotatPanel(interaction.guildId, { channelId: message.channelId, messageId: message.id });
-  return message;
-}
-
-async function refreshQuotatPanel(guild) {
-  const panel = getQuotatPanel(guild.id);
-  if (!panel) return false;
-
-  const channel = await guild.channels.fetch(panel.channelId).catch(() => null);
-  if (!channel) return false;
-
-  const message = await channel.messages.fetch(panel.messageId).catch(() => null);
-  if (!message) return false;
-
-  const apiData = await quotatApi.listClaims().catch(() => ({ active_quota: null, claims: [] }));
-  const embed = buildQuotatPanelEmbed(apiData);
-  const row = buildQuotatPanelRow(Boolean(apiData.active_quota));
-
-  await message.edit({ embeds: [embed], components: [row] });
-  return true;
-}
-
 function getGuildAbsenceData(guildId) {
   if (!absences[guildId]) absences[guildId] = { panel: null, requests: [] };
   return absences[guildId];
@@ -489,6 +394,12 @@ client.once(Events.ClientReady, async () => {
       tickVoiceXp(guild, [...activeMembers.values()]).catch(err => console.error('Erreur XP vocal :', err));
     }
   }, 60_000);
+
+  // Synchronise le temps vocal + nb de messages vers le site (classement Vocal/Messages)
+  syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));
+  setInterval(() => {
+    syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));
+  }, 5 * 60_000);
 });
 
 client.on('guildMemberUpdate', async (oldMember, newMember) => {
@@ -685,9 +596,7 @@ client.on('interactionCreate', async (interaction) => {
       await quotatApi.createQuota(weekNumber, start, end, [{ resource_name: 'placeholder', quantity: 1 }]);
       await quotatApi.removeItem('placeholder');
 
-      await createQuotatPanel(interaction);
-
-      return interaction.reply({ content: '✅ Quota créé et panneau affiché dans ce salon. Ajoute des items avec `/quotat add`.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: '✅ Quota créé sur le site. Ajoute des items avec `/quotat add`.', flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'add') {
@@ -695,7 +604,6 @@ client.on('interactionCreate', async (interaction) => {
       const quantite = interaction.options.getInteger('quantite');
       const nomItem = getItemName(itemId);
       await quotatApi.addItem(nomItem, quantite);
-      await refreshQuotatPanel(interaction.guild);
       return interaction.reply({ content: `✅ Ajouté au quota : **${quantite}x ${nomItem}**.`, flags: MessageFlags.Ephemeral });
     }
 
@@ -703,21 +611,17 @@ client.on('interactionCreate', async (interaction) => {
       const itemId = interaction.options.getString('item');
       const nomItem = getItemName(itemId);
       await quotatApi.removeItem(nomItem);
-      await refreshQuotatPanel(interaction.guild);
       return interaction.reply({ content: `✅ Item retiré du quota : **${nomItem}**.`, flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'delete') {
       await quotatApi.deleteActive();
-      await refreshQuotatPanel(interaction.guild);
-      clearQuotatPanel(interaction.guildId);
       return interaction.reply({ content: '✅ Quota supprimé.', flags: MessageFlags.Ephemeral });
     }
 
     if (subcommand === 'claim') {
       const player = interaction.options.getUser('player') || interaction.user;
       await quotatApi.validate(player.id);
-      await refreshQuotatPanel(interaction.guild);
       return interaction.reply({ content: `✅ ${player.username} marqué comme quota validé.`, flags: MessageFlags.Ephemeral });
     }
 
@@ -874,33 +778,57 @@ client.on('interactionCreate', async (interaction) => {
   const now = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 if (interaction.customId === 'quotat_ready') {
-    try {
-      await quotatApi.claim(interaction.user.id);
-      await refreshQuotatPanel(interaction.guild).catch(err => console.error('Erreur refresh panneau quota :', err));
-      return interaction.reply({ content: '✅ Ton quota est déclaré, en attente de validation.', flags: MessageFlags.Ephemeral });
-    } catch (err) {
-      return interaction.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral });
+  try {
+    await quotatApi.claim(interaction.user.id);
+    return interaction.reply({ content: '✅ Ton quota est déclaré, en attente de validation.', flags: MessageFlags.Ephemeral });
+  } catch (err) {
+    return interaction.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral });
+  }
+
+    const claimIndex = findClaimIndex(activeQuotat, user.username);
+
+    if (claimIndex === -1) {
+      activeQuotat.claimed.push({ name: user.username, status: 'ready', count: 1, pendingCount: 0 });
+    } else {
+      const currentClaim = normalizeClaimEntry(activeQuotat.claimed[claimIndex]);
+      if (currentClaim.status === 'claimed') {
+        activeQuotat.claimed[claimIndex] = { ...currentClaim, name: user.username, pendingCount: (currentClaim.pendingCount || 0) + 1 };
+      } else {
+        activeQuotat.claimed[claimIndex] = { ...currentClaim, name: user.username, status: 'ready', count: (currentClaim.count || 1) + 1 };
+      }
     }
+
+    saveQuotats(quotats);
+    await updateQuotatMessage(interaction.guild, activeQuotat);
+    return interaction.reply({ content: '✅ Ton quota est marque comme pret.', flags: MessageFlags.Ephemeral });
   }
 
-  if (interaction.customId === 'quotat_panel_refresh') {
-    const ok = await refreshQuotatPanel(interaction.guild).catch(() => false);
-    return interaction.reply({ content: ok ? '🔄 Panneau actualisé.' : "❌ Impossible d'actualiser le panneau.", flags: MessageFlags.Ephemeral });
-  }
-
+  // Fermeture du quota — bloc unique (l'ancien doublon mort a été supprimé)
   if (interaction.customId === 'quotat_close') {
+    const activeQuotat = quotats[interaction.guildId];
+
+    if (!activeQuotat || activeQuotat.messageId !== interaction.message.id) {
+      return interaction.reply({ content: "❌ Ce quota n'est plus actif.", flags: MessageFlags.Ephemeral });
+    }
     if (!canManageQuotat(interaction.memberPermissions)) {
       return interaction.reply({ content: '❌ Seuls les modos/admins peuvent fermer le quota.', flags: MessageFlags.Ephemeral });
     }
-
-    try {
-      await quotatApi.deleteActive();
-      await refreshQuotatPanel(interaction.guild);
-      clearQuotatPanel(interaction.guildId);
-      return interaction.reply({ content: '✅ Quota fermé et supprimé du site.', flags: MessageFlags.Ephemeral });
-    } catch (err) {
-      return interaction.reply({ content: `❌ ${err.message}`, flags: MessageFlags.Ephemeral });
+    if (activeQuotat.closed) {
+      return interaction.reply({ content: '❌ Ce quota est deja ferme.', flags: MessageFlags.Ephemeral });
     }
+
+    activeQuotat.closed = true;
+    activeQuotat.closedBy = interaction.user.id;
+    activeQuotat.closedAt = new Date().toISOString();
+
+    await interaction.message.edit({ embeds: [buildQuotatEmbed(activeQuotat)], components: [] });
+    await interaction.channel.send({ content: '@everyone', embeds: [buildQuotatSummary(activeQuotat)] });
+
+    archiveQuotat(interaction.guildId, activeQuotat);
+    delete quotats[interaction.guildId];
+    saveQuotats(quotats);
+
+    return interaction.reply({ content: '✅ Quota ferme et resume envoye. Le quota est archivé.', flags: MessageFlags.Ephemeral });
   }
 
   if (interaction.customId === 'raid_alert') {

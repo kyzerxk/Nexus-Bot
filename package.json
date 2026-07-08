@@ -4,7 +4,6 @@
   "description": "Bot Discord – alertes de pillage et check-points de base",
   "main": "bot.js",
   "scripts": {
-    "build": "npm rebuild better-sqlite3",
     "start": "node bot.js"
   },
   "dependencies": {
