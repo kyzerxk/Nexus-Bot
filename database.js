@@ -1,0 +1,146 @@
+/**
+ * ============================================================
+ *  NEXUS BOT — Couche base de données (SQLite / better-sqlite3)
+ * ============================================================
+ *  Remplace les fichiers JSON (quotats.json, absences.json, etc.)
+ *  par une vraie base relationnelle locale, sans serveur à gérer.
+ *
+ *  Pourquoi better-sqlite3 plutôt que MongoDB/Postgres ?
+ *  - Synchrone : pas de "await" partout, code plus simple et sûr
+ *    (pas de race condition sur des read-modify-write comme
+ *    on en avait avec fs.readFileSync/writeFileSync).
+ *  - Fichier unique, zéro dépendance externe à héberger.
+ *  - Largement suffisant en perf pour un bot mono/multi-serveur
+ *    de cette taille (dizaines de milliers de lignes, aucun souci).
+ *
+ *  Installation : npm install better-sqlite3
+ * ============================================================
+ */
+
+const path = require('path');
+const Database = require('better-sqlite3');
+
+const DB_PATH = path.join(__dirname, 'nexus.db');
+const db = new Database(DB_PATH);
+
+// WAL = meilleure tolérance aux écritures concurrentes (plusieurs
+// commandes qui touchent la DB en même temps sans se bloquer).
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+  -- Configuration par serveur : remplace tous les *-config.json
+  -- et les IDs codés en dur dans le code (CHANNEL_ALERTES_ID, etc.)
+  CREATE TABLE IF NOT EXISTS guild_config (
+    guild_id            TEXT PRIMARY KEY,
+    mod_log_channel_id  TEXT,
+    welcome_channel_id  TEXT,
+    leave_channel_id    TEXT,
+    mute_role_id        TEXT,
+    level_up_channel_id TEXT,
+    autorole_channel_id TEXT,
+    raid_alert_channel_id TEXT,
+    currency_name       TEXT DEFAULT 'Paladiums',
+    currency_emoji      TEXT DEFAULT '💰'
+  );
+
+  -- Avertissements de modération (remplace insulte-warnings.json
+  -- et le /admin warn qui n'enregistrait rien nulle part)
+  CREATE TABLE IF NOT EXISTS warnings (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      TEXT NOT NULL,
+    user_id       TEXT NOT NULL,
+    moderator_id  TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    created_at    INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_warnings_guild_user ON warnings(guild_id, user_id);
+
+  -- Logs de modération centralisés (kick, ban, mute, warn, clear...)
+  CREATE TABLE IF NOT EXISTS mod_logs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      TEXT NOT NULL,
+    action        TEXT NOT NULL,
+    user_id       TEXT,
+    moderator_id  TEXT NOT NULL,
+    reason        TEXT,
+    created_at    INTEGER NOT NULL
+  );
+
+  -- XP / niveaux (texte + vocal fusionnés)
+  CREATE TABLE IF NOT EXISTS levels (
+    guild_id        TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    xp              INTEGER NOT NULL DEFAULT 0,
+    level           INTEGER NOT NULL DEFAULT 0,
+    messages        INTEGER NOT NULL DEFAULT 0,
+    voice_ms        INTEGER NOT NULL DEFAULT 0,
+    last_message_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+  );
+
+  -- Rôles débloqués à certains niveaux (configurable via /niveau role)
+  CREATE TABLE IF NOT EXISTS level_roles (
+    guild_id TEXT NOT NULL,
+    level    INTEGER NOT NULL,
+    role_id  TEXT NOT NULL,
+    PRIMARY KEY (guild_id, level)
+  );
+
+  -- Économie serveur
+  CREATE TABLE IF NOT EXISTS economy (
+    guild_id    TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    balance     INTEGER NOT NULL DEFAULT 0,
+    last_daily  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id)
+  );
+
+  -- Panneaux d'auto-rôles
+  CREATE TABLE IF NOT EXISTS autoroles (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id          TEXT NOT NULL,
+    panel_message_id  TEXT NOT NULL,
+    role_id           TEXT NOT NULL,
+    label             TEXT NOT NULL,
+    emoji             TEXT
+  );
+
+  -- Historique des arrivées (pour la détection anti-raid)
+  CREATE TABLE IF NOT EXISTS join_events (
+    guild_id  TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    joined_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_join_events_guild_time ON join_events(guild_id, joined_at);
+`);
+
+/**
+ * Récupère la config d'un serveur, en la créant si elle n'existe pas.
+ * Évite le pattern "if (!config[guildId]) config[guildId] = {}" qu'on
+ * retrouve dans chaque fichier *.json actuel.
+ */
+function getGuildConfig(guildId) {
+  let row = db.prepare('SELECT * FROM guild_config WHERE guild_id = ?').get(guildId);
+  if (!row) {
+    db.prepare('INSERT INTO guild_config (guild_id) VALUES (?)').run(guildId);
+    row = db.prepare('SELECT * FROM guild_config WHERE guild_id = ?').get(guildId);
+  }
+  return row;
+}
+
+/**
+ * Met à jour un ou plusieurs champs de config pour un serveur.
+ * Usage : setGuildConfig(guildId, { mod_log_channel_id: '123' });
+ */
+function setGuildConfig(guildId, fields) {
+  getGuildConfig(guildId); // garantit que la ligne existe
+  const keys = Object.keys(fields);
+  if (keys.length === 0) return;
+
+  const setClause = keys.map(k => `${k} = ?`).join(', ');
+  const values = keys.map(k => fields[k]);
+  db.prepare(`UPDATE guild_config SET ${setClause} WHERE guild_id = ?`).run(...values, guildId);
+}
+
+module.exports = { db, getGuildConfig, setGuildConfig };

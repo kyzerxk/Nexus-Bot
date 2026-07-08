@@ -1,0 +1,63 @@
+{
+  "1493400659591172118": [
+    {
+      "items": [],
+      "claimed": [
+        {
+          "name": "kyzerxk",
+          "status": "ready",
+          "count": 1,
+          "pendingCount": 0
+        }
+      ],
+      "createdAt": "2026-06-30T22:44:46.765Z",
+      "closedAt": "2026-06-30T22:44:58.552Z",
+      "roleMembers": [
+        {
+          "id": "1",
+          "name": "Raisox"
+        },
+        {
+          "id": "2",
+          "name": "ALTROS"
+        },
+        {
+          "id": "3",
+          "name": "arzh_2008"
+        },
+        {
+          "id": "4",
+          "name": "Brutuxx"
+        },
+        {
+          "id": "5",
+          "name": "Exo.chloe"
+        },
+        {
+          "id": "6",
+          "name": "KyzerXK"
+        },
+        {
+          "id": "7",
+          "name": "Ninou3107"
+        },
+        {
+          "id": "8",
+          "name": "no_leex"
+        },
+        {
+          "id": "9",
+          "name": "Txww_"
+        },
+        {
+          "id": "10",
+          "name": "ViiperlsBack_"
+        },
+        {
+          "id": "11",
+          "name": "VRK|Viiper"
+        }
+      ]
+    }
+  ]
+}

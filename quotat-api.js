@@ -1,0 +1,32 @@
+// quotat-api.js — Pont entre les commandes /quotat du bot et l'API du site
+
+const API_BASE = process.env.NEXUS_API_URL || 'http://localhost:8080';
+const BOT_API_KEY = process.env.BOT_API_KEY;
+
+async function callApi(method, path, body) {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Erreur API (${res.status})`);
+  return data;
+}
+
+module.exports = {
+  createQuota: (week_number, week_start, week_end, items) =>
+    callApi('POST', '/api/bot/quota/create', { week_number, week_start, week_end, items }),
+  addItem: (resource_name, quantity) =>
+    callApi('POST', '/api/bot/quota/add-item', { resource_name, quantity }),
+  removeItem: (resource_name) =>
+    callApi('DELETE', '/api/bot/quota/remove-item', { resource_name }),
+  deleteActive: () =>
+    callApi('DELETE', '/api/bot/quota/active'),
+  claim: (discord_id) =>
+    callApi('POST', '/api/bot/quota/claim', { discord_id }),
+  listClaims: () =>
+    callApi('GET', '/api/bot/quota/claims'),
+  validate: (discord_id) =>
+    callApi('POST', '/api/bot/quota/validate', { discord_id }),
+};
