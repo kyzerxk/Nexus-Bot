@@ -63,6 +63,7 @@ const CLIENT_ID = process.env.CLIENT_ID;
 const CHANNEL_ALERTES_ID = '1499791494465192109';
 const CHANNEL_BOUTONS_ID = '1499791158552039585';
 const QUOTAT_DATA_FILE = path.join(__dirname, 'quotats.json');
+const QUOTAT_SHOW_PANEL_FILE = path.join(__dirname, 'quotat-show-panel.json');
 const ABSENCE_DATA_FILE = path.join(__dirname, 'absences.json');
 const QUOTAT_HISTORY_FILE = path.join(__dirname, 'quotats-history.json');
 const QUOTAT_VISIBLE_ROLE_ID = '1499618825874964561';
@@ -94,9 +95,12 @@ function saveJson(filePath, data) {
 
 const quotats = loadJson(QUOTAT_DATA_FILE, 'quotats.json');
 const absences = loadJson(ABSENCE_DATA_FILE, 'absences.json');
+// quotatShowPanels : { [guildId]: { channelId, messageId } }
+const quotatShowPanels = loadJson(QUOTAT_SHOW_PANEL_FILE, 'quotat-show-panel.json');
 
 function saveQuotats(data) { saveJson(QUOTAT_DATA_FILE, data); }
 function saveAbsences(data) { saveJson(ABSENCE_DATA_FILE, data); }
+function saveQuotatShowPanels() { saveJson(QUOTAT_SHOW_PANEL_FILE, quotatShowPanels); }
 
 function loadQuotatHistory() { return loadJson(QUOTAT_HISTORY_FILE, 'quotats-history.json'); }
 function saveQuotatHistory(data) { saveJson(QUOTAT_HISTORY_FILE, data); }
@@ -232,6 +236,59 @@ function buildQuotatRow() {
     new ButtonBuilder().setCustomId('quotat_ready').setLabel('✅  Quota prêt').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId('quotat_close').setLabel('🔒  Fermer le quota').setStyle(ButtonStyle.Danger)
   );
+}
+
+// ── /quotat show — embed construit depuis l'API du site ───────────────────────
+function buildShowEmbed(data) {
+  const q = data.active_quota;
+  const itemLines = (q.items && q.items.length)
+    ? q.items.map(item => `• **${item.quantity}x** ${item.resource_name}`).join('\n')
+    : '_Aucun item défini._';
+
+  // Joueurs en attente (claimed mais pas encore validés)
+  const pending = (data.claims || []).filter(c => c.status === 'pending' || c.status === 'claimed');
+  const validated = (data.claims || []).filter(c => c.status === 'validated' || c.status === 'done');
+
+  const pendingLines = pending.length
+    ? pending.map(c => `• **${c.username}**`).join('\n')
+    : '_Personne en attente._';
+
+  const validatedLines = validated.length
+    ? validated.map(c => `• **${c.username}**`).join('\n')
+    : '_Personne valide._';
+
+  const lastRefresh = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  return new EmbedBuilder()
+    .setTitle(`📋 Nexus Bot-Quotas — Semaine n°${q.week_number}`)
+    .addFields(
+      { name: '📅 Période', value: `Du **${q.week_start}** au **${q.week_end}**`, inline: false },
+      { name: '📦 Items à fournir', value: itemLines, inline: false },
+      { name: '⌛ Joueurs en attente de validation', value: pendingLines, inline: false },
+      { name: '✅ Quotas validés', value: validatedLines, inline: false },
+    )
+    .setColor(0x5865f2)
+    .setFooter({ text: `Actualisation automatique • Dernière mise à jour : ${lastRefresh}` })
+    .setTimestamp();
+}
+
+async function updateShowPanel(guild, panel) {
+  try {
+    const data = await quotatApi.listClaims();
+    if (!data || !data.active_quota) return false;
+
+    const channel = await guild.channels.fetch(panel.channelId).catch(() => null);
+    if (!channel) return false;
+
+    const message = await channel.messages.fetch(panel.messageId).catch(() => null);
+    if (!message) return false;
+
+    await message.edit({ embeds: [buildShowEmbed(data)], components: [buildQuotatRow()] });
+    return true;
+  } catch (err) {
+    console.error('Erreur updateShowPanel :', err);
+    return false;
+  }
 }
 
 async function updateQuotatMessage(guild, quotat) {
@@ -388,6 +445,20 @@ client.once(Events.ClientReady, async () => {
   }
   saveQuotats(quotats);
 
+  // Refresh les panneaux /quotat show au démarrage
+  for (const [guildId, panel] of Object.entries(quotatShowPanels)) {
+    const guild = await client.guilds.fetch(guildId).catch(() => null);
+    if (!guild) continue;
+    const ok = await updateShowPanel(guild, panel).catch(err => {
+      console.error('Erreur refresh show panel au démarrage :', err);
+      return false;
+    });
+    if (!ok) {
+      delete quotatShowPanels[guildId];
+    }
+  }
+  saveQuotatShowPanels();
+
   // Tick XP vocal : ajoute de l'XP à tous les membres actuellement en vocal
   setInterval(() => {
     for (const guild of client.guilds.cache.values()) {
@@ -397,6 +468,20 @@ client.once(Events.ClientReady, async () => {
       tickVoiceXp(guild, [...activeMembers.values()]).catch(err => console.error('Erreur XP vocal :', err));
     }
   }, 60_000);
+
+  // ── Auto-refresh des panneaux /quotat show (toutes les 2 minutes) ───────────
+  setInterval(async () => {
+    for (const [guildId, panel] of Object.entries(quotatShowPanels)) {
+      const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
+      if (!guild) continue;
+      const ok = await updateShowPanel(guild, panel);
+      if (!ok) {
+        // Le message n'existe plus, on nettoie
+        delete quotatShowPanels[guildId];
+        saveQuotatShowPanels();
+      }
+    }
+  }, 2 * 60_000);
 
   // Synchronise le temps vocal + nb de messages vers le site (classement Vocal/Messages)
   syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));
@@ -662,26 +747,39 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (subcommand === 'show') {
-      // On réutilise listClaims qui retourne déjà active_quota avec week_number,
-      // week_start, week_end et items — sans avoir besoin d'un compte joueur lié.
+      // Récupère les données depuis l'API du site
       const data = await quotatApi.listClaims();
       if (!data || !data.active_quota) {
         return interaction.reply({ content: '❌ Aucun quota actif trouvé sur le site.', flags: MessageFlags.Ephemeral });
       }
-      const q = data.active_quota;
-      const itemLines = (q.items && q.items.length)
-        ? q.items.map(item => `• **${item.quantity}x** ${item.resource_name}`).join('\n')
-        : '_Aucun item défini._';
-      const embed = new EmbedBuilder()
-        .setTitle(`📋 Quota actif — Semaine n°${q.week_number}`)
-        .addFields(
-          { name: '📅 Période', value: `Du **${q.week_start}** au **${q.week_end}**`, inline: false },
-          { name: '📦 Items à fournir', value: itemLines, inline: false },
-        )
-        .setColor(0x5865f2)
-        .setFooter({ text: 'Quota créé depuis le site Nexus' })
-        .setTimestamp();
-      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+
+      // Supprime l'ancien panneau show s'il existe
+      const existingPanel = quotatShowPanels[interaction.guildId];
+      if (existingPanel) {
+        try {
+          const oldChannel = await interaction.guild.channels.fetch(existingPanel.channelId).catch(() => null);
+          if (oldChannel) {
+            const oldMessage = await oldChannel.messages.fetch(existingPanel.messageId).catch(() => null);
+            if (oldMessage) await oldMessage.delete().catch(() => null);
+          }
+        } catch (_) { /* ancien message déjà supprimé */ }
+      }
+
+      // Poste le nouveau panneau public avec boutons
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const message = await interaction.channel.send({
+        embeds: [buildShowEmbed(data)],
+        components: [buildQuotatRow()],
+      });
+
+      // Sauvegarde la référence du panneau
+      quotatShowPanels[interaction.guildId] = {
+        channelId: interaction.channelId,
+        messageId: message.id,
+      };
+      saveQuotatShowPanels();
+
+      return interaction.editReply({ content: '✅ Panneau quota affiché et activé (auto-actualisation toutes les 2 min).' });
     }
   } catch (err) {
     console.error('Erreur /quotat (API site) :', err);
