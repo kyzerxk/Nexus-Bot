@@ -328,6 +328,7 @@ const quotatCommand = new SlashCommandBuilder()
     .addIntegerOption(o => o.setName('nombre').setDescription('Nombre de quotas faits').setRequired(true).setMinValue(1))
     .addUserOption(o => o.setName('player').setDescription('Joueur qui a fait son quota')))
   .addSubcommand(sub => sub.setName('list').setDescription('Affiche les joueurs qui ont fait le quota actuel'))
+  .addSubcommand(sub => sub.setName('show').setDescription('Affiche le quota actif créé depuis le site'))
   .addSubcommand(sub => sub.setName('historique').setDescription('Affiche les quotas déjà réalisés'));
 
 const absenceCommand = new SlashCommandBuilder()
@@ -656,6 +657,27 @@ client.on('interactionCreate', async (interaction) => {
         .setTitle(`Nexus Bot-Quotas — n°${data.active_quota.week_number}`)
         .setDescription(lines)
         .setColor(0x5865f2)
+        .setTimestamp();
+      return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+    }
+
+    if (subcommand === 'show') {
+      const data = await quotatApi.getActive();
+      if (!data || !data.quota) {
+        return interaction.reply({ content: '❌ Aucun quota actif trouvé sur le site.', flags: MessageFlags.Ephemeral });
+      }
+      const q = data.quota;
+      const itemLines = (q.items && q.items.length)
+        ? q.items.map(item => `• **${item.quantity}x** ${item.resource_name}`).join('\n')
+        : '_Aucun item défini._';
+      const embed = new EmbedBuilder()
+        .setTitle(`📋 Quota actif — Semaine n°${q.week_number}`)
+        .addFields(
+          { name: '📅 Période', value: `Du **${q.week_start}** au **${q.week_end}**`, inline: false },
+          { name: '📦 Items à fournir', value: itemLines, inline: false },
+        )
+        .setColor(0x5865f2)
+        .setFooter({ text: 'Quota créé depuis le site Nexus' })
         .setTimestamp();
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
