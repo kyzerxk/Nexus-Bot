@@ -662,11 +662,13 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (subcommand === 'show') {
-      const data = await quotatApi.getActive();
-      if (!data || !data.quota) {
+      // On réutilise listClaims qui retourne déjà active_quota avec week_number,
+      // week_start, week_end et items — sans avoir besoin d'un compte joueur lié.
+      const data = await quotatApi.listClaims();
+      if (!data || !data.active_quota) {
         return interaction.reply({ content: '❌ Aucun quota actif trouvé sur le site.', flags: MessageFlags.Ephemeral });
       }
-      const q = data.quota;
+      const q = data.active_quota;
       const itemLines = (q.items && q.items.length)
         ? q.items.map(item => `• **${item.quantity}x** ${item.resource_name}`).join('\n')
         : '_Aucun item défini._';

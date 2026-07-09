@@ -44,8 +44,13 @@ async function sendLeaveMessage(member) {
   }
 
   // Check if bot has permissions to send messages and embed links
-  const botPermissions = channel.permissionsFor(channel.guild.members.me);
-  if (!botPermissions.has('ViewChannel') || !botPermissions.has('SendMessages') || !botPermissions.has('AttachFiles')) {
+  const me = channel.guild.members.me;
+  if (!me) {
+    console.error(`Impossible de récupérer le membre bot dans le serveur ${channel.guild.name}`);
+    return;
+  }
+  const botPermissions = channel.permissionsFor(me);
+  if (!botPermissions || !botPermissions.has('ViewChannel') || !botPermissions.has('SendMessages') || !botPermissions.has('AttachFiles')) {
     console.error(`Le bot n'a pas les permissions nécessaires (Voir le salon, Envoyer des messages, Joindre des fichiers) pour envoyer un message de départ dans le salon : ${channel.name}`);
     return;
   }
