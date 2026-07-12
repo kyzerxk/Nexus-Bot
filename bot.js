@@ -1196,76 +1196,89 @@ if (interaction.customId === 'quotat_ready') {
   }
 });
 
-// Serveur HTTP pour recevoir les notifications d'activité de l'application
-const http = require('http');
+// ── Polling des activités à poster sur Discord (toutes les 30 s) ─────────────
+// Le site et le bot tournent sur des services Railway séparés : localhost:8081
+// n'est pas accessible cross-service. Le bot poll donc directement l'API du site
+// pour récupérer les activités non encore notifiées (discord_notified = 0),
+// les poste sur Discord, puis les marque comme notifiées.
 
-function startNotificationServer(client) {
-  const server = http.createServer(async (req, res) => {
-    if (req.method === 'POST' && req.url === '/activity') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const key = req.headers['x-bot-key'];
-          if (key !== process.env.BOT_API_KEY) {
-            res.writeHead(401, { 'Content-Type': 'application/json' });
-            return res.end(JSON.stringify({ error: 'Clé API invalide' }));
-          }
+const API_BASE_BOT = process.env.NEXUS_API_URL || 'http://localhost:8080';
+const BOT_API_KEY_POLL = process.env.BOT_API_KEY;
 
-          const activity = JSON.parse(body);
-          const { getGuildConfig } = require('./database');
+async function pollAndPostActivities(client) {
+  if (!BOT_API_KEY_POLL) return;
 
-          for (const guild of client.guilds.cache.values()) {
-            const cfg = getGuildConfig(guild.id);
-            if (cfg && cfg.activity_channel_id) {
-              const channel = guild.channels.cache.get(cfg.activity_channel_id)
-                || await guild.channels.fetch(cfg.activity_channel_id).catch(() => null);
+  let pending;
+  try {
+    const res = await fetch(`${API_BASE_BOT}/api/bot/activities/pending`, {
+      headers: { 'x-bot-key': BOT_API_KEY_POLL }
+    });
+    if (!res.ok) return;
+    pending = await res.json();
+  } catch (err) {
+    console.error('[activity-poll] Erreur récupération activités pending :', err.message);
+    return;
+  }
 
-              if (channel && channel.isTextBased()) {
-                const embed = new EmbedBuilder()
-                  .setTitle(`📅 Nouvelle activité : ${activity.title}`)
-                  .setDescription(activity.description || 'Aucune description fournie.')
-                  .addFields(
-                    { name: 'Type', value: activity.type, inline: true },
-                    { name: 'Date', value: activity.event_date, inline: true },
-                    { name: 'Heure', value: activity.event_time, inline: true },
-                    { name: 'Récompense', value: `${activity.reward_pp} PP`, inline: true }
-                  )
-                  .setColor(
-                    activity.type === 'Farm' ? 0x10b981 :
-                    activity.type === 'PvP' ? 0xef4444 :
-                    0x3b82f6
-                  )
-                  .setTimestamp();
+  if (!pending || pending.length === 0) return;
 
-                await channel.send({ embeds: [embed] }).catch(err => {
-                  console.error(`Erreur envoi embed activité sur la guilde ${guild.name} :`, err);
-                });
-              }
-            }
-          }
+  for (const activity of pending) {
+    let posted = false;
 
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: true }));
-        } catch (err) {
-          console.error('Erreur traitement notification activité :', err);
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Erreur interne du serveur' }));
-        }
+    for (const guild of client.guilds.cache.values()) {
+      const cfg = getGuildConfig(guild.id);
+      if (!cfg || !cfg.activity_channel_id) continue;
+
+      const channel = guild.channels.cache.get(cfg.activity_channel_id)
+        || await guild.channels.fetch(cfg.activity_channel_id).catch(() => null);
+
+      if (!channel || !channel.isTextBased()) continue;
+
+      const typeEmoji =
+        activity.type === 'Farm' ? '🌾' :
+        activity.type === 'PvP' ? '⚔️' :
+        activity.type === 'technologie' ? '⚙️' : '📅';
+
+      const embed = new EmbedBuilder()
+        .setTitle(`${typeEmoji} Nouvelle activité : ${activity.title}`)
+        .setDescription(activity.description || 'Aucune description fournie.')
+        .addFields(
+          { name: '📁 Type', value: activity.type, inline: true },
+          { name: '📅 Date', value: activity.event_date, inline: true },
+          { name: '🕐 Heure', value: activity.event_time, inline: true },
+          { name: '⭐ Récompense', value: `${activity.reward_pp} PP`, inline: true }
+        )
+        .setColor(
+          activity.type === 'Farm' ? 0x10b981 :
+          activity.type === 'PvP' ? 0xef4444 :
+          0x3b82f6
+        )
+        .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
+        .setTimestamp();
+
+      await channel.send({ embeds: [embed] }).catch(err => {
+        console.error(`[activity-poll] Erreur envoi embed sur ${guild.name} :`, err.message);
       });
-    } else {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Non trouvé' }));
+      posted = true;
     }
-  });
 
-  server.listen(8081, () => {
-    console.log('🤖 Serveur de notification d\'activité démarré sur le port 8081');
-  });
+    if (posted) {
+      fetch(`${API_BASE_BOT}/api/bot/activities/mark-notified`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY_POLL },
+        body: JSON.stringify({ id: activity.id })
+      }).catch(err => console.error('[activity-poll] Erreur mark-notified :', err.message));
+    }
+  }
 }
 
 client.once(Events.ClientReady, () => {
-  startNotificationServer(client);
+  // Première vérification immédiate au démarrage
+  pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur initiale :', err.message));
+  // Puis toutes les 30 secondes
+  setInterval(() => {
+    pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur poll :', err.message));
+  }, 30_000);
 });
 
-client.login(TOKEN);
+client.login(TOKEN);

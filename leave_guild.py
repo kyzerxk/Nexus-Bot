@@ -1,7 +1,7 @@
 import discord
 
 TOKEN = "MTUyMDg4Mzg3Nzk5NDgyNzk1Nw.GGhstS.NWvR2sHeKvWYvpK26-SEDjYJ7igukmNul7rGi8"
-GUILD_ID = 123456789012345678  # Remplace par l'ID du serveur
+GUILD_ID = 1493400659591172118
 
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
