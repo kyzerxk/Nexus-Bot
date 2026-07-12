@@ -34,6 +34,7 @@ const { handleSpamMessage } = require('./antispam');
 const { musiqueCommand, handleMusiqueCommand } = require('./musique');
 
 // ── Nouveaux modules (base SQLite, modération, niveaux, éco, auto-rôles) ───
+const { getGuildConfig, setGuildConfig } = require('./database');
 const { configCommand, handleConfigCommand } = require('./config');
 const { warnCommand, handleWarnCommand, sendModLog } = require('./moderation');
 const { niveauCommand, handleNiveauCommand, handleMessageXp, tickVoiceXp } = require('./niveaux');
