@@ -1263,8 +1263,7 @@ async function pollAndPostActivities(client) {
         .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
         .setTimestamp();
 
-      const role = guild.roles.cache.find(r => r.name.toLowerCase() === 'nexus');
-      const mention = role ? `<@&${role.id}>` : '@nexus';
+      const mention = '<@&1499618825874964561>';
       const registerLink = `${API_BASE_BOT}/activites.html`;
 
       await channel.send({
