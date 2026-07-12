@@ -1282,82 +1282,10 @@ async function pollAndPostActivities(client) {
 client.once(Events.ClientReady, () => {
   // Première vérification immédiate au démarrage
   pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur initiale :', err.message));
-  // Puis toutes les 30 secondes
+  // Puis toutes les 3 secondes (polling rapide)
   setInterval(() => {
     pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur poll :', err.message));
-  }, 30_000);
-
-  // Serveur HTTP pour recevoir les notifications d'activité instantanées depuis le site
-  const http = require('http');
-  const PORT = process.env.PORT || 8081;
-  const server = http.createServer((req, res) => {
-    if (req.method === 'POST' && req.url === '/activity') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const apiKey = req.headers['x-bot-key'];
-          if (apiKey !== process.env.BOT_API_KEY) {
-            res.writeHead(401, { 'Content-Type': 'application/json' });
-            return res.end(JSON.stringify({ error: 'Non autorisé' }));
-          }
-
-          const activity = JSON.parse(body);
-          
-          let posted = false;
-          for (const guild of client.guilds.cache.values()) {
-            const cfg = getGuildConfig(guild.id);
-            if (!cfg || !cfg.activity_channel_id) continue;
-
-            const channel = guild.channels.cache.get(cfg.activity_channel_id)
-              || await guild.channels.fetch(cfg.activity_channel_id).catch(() => null);
-
-            if (!channel || !channel.isTextBased()) continue;
-
-            const typeEmoji =
-              activity.type === 'Farm' ? '🌾' :
-              activity.type === 'PvP' ? '⚔️' :
-              activity.type === 'technologie' ? '⚙️' : '📅';
-
-            const embed = new EmbedBuilder()
-              .setTitle(`${typeEmoji} Nouvelle activité : ${activity.title}`)
-              .setDescription(activity.description || 'Aucune description fournie.')
-              .addFields(
-                { name: '📁 Type', value: activity.type, inline: true },
-                { name: '📅 Date', value: activity.event_date, inline: true },
-                { name: '🕐 Heure', value: activity.event_time, inline: true },
-                { name: '⭐ Récompense', value: `${activity.reward_pp} PP`, inline: true }
-              )
-              .setColor(
-                activity.type === 'Farm' ? 0x10b981 :
-                activity.type === 'PvP' ? 0xef4444 :
-                0x3b82f6
-              )
-              .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
-              .setTimestamp();
-
-            await channel.send({ embeds: [embed] }).catch(err => {
-              console.error(`[HTTP Server] Erreur envoi embed sur ${guild.name} :`, err.message);
-            });
-            posted = true;
-          }
-
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: posted }));
-        } catch (err) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: err.message }));
-        }
-      });
-    } else {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: 'Non trouvé' }));
-    }
-  });
-
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[HTTP Server] Bot listening on port ${PORT}`);
-  });
+  }, 3_000);
 });
 
 client.login(TOKEN);
