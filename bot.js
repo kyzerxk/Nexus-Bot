@@ -1263,7 +1263,14 @@ async function pollAndPostActivities(client) {
         .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
         .setTimestamp();
 
-      await channel.send({ embeds: [embed] }).catch(err => {
+      const role = guild.roles.cache.find(r => r.name.toLowerCase() === 'nexus');
+      const mention = role ? `<@&${role.id}>` : '@nexus';
+      const registerLink = `${API_BASE_BOT}/activites.html`;
+
+      await channel.send({
+        content: `${mention} 📢 Une nouvelle activité est disponible ! Inscris-toi ici : ${registerLink}`,
+        embeds: [embed]
+      }).catch(err => {
         console.error(`[activity-poll] Erreur envoi embed sur ${guild.name} :`, err.message);
       });
       posted = true;
