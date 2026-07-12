@@ -3,7 +3,11 @@ const { db } = require('./database');
 
 // Doit rester identique à `validGrades` côté site (server-v2.js), dans
 // l'ordre croissant : le dernier de la liste est le grade le plus élevé.
-const GRADES = ['Apprenti', 'Membre', 'Membre +', 'Commando', 'Élite', 'Staff'];
+// ⚠️ "Staff" n'est PAS dans cette liste : ce grade n'est plus attribuable
+// via un rôle Discord, il s'obtient uniquement sur demande depuis le site
+// (validée par un admin). Le configurer ici via /grade-role serait sans
+// effet, car le site refuse ce grade sur la route de synchronisation bot.
+const GRADES = ['Apprenti', 'Membre', 'Membre +', 'Commando', 'Élite', 'Sous Chef', 'Grand Maître'];
 
 const gradeRoleCommand = new SlashCommandBuilder()
   .setName('grade-role')
