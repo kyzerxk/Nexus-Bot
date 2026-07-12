@@ -23,6 +23,32 @@ async function handleLinkCommand(interaction) {
       return interaction.reply({ content: `❌ ${data.error}`, flags: MessageFlags.Ephemeral });
     }
 
+    // Synchronisation immédiate du grade/rôle après la liaison
+    try {
+      const { getGradeRoleMap } = require('./grade-sync');
+      const { GRADES } = require('./grade-role');
+      const roleMap = getGradeRoleMap(interaction.guildId);
+      if (roleMap && roleMap.size > 0) {
+        const hasRoles = interaction.member.roles.cache;
+        let highestDiscordGrade = null;
+        for (const grade of GRADES) {
+          const roleId = roleMap.get(grade);
+          if (roleId && hasRoles.has(roleId)) {
+            highestDiscordGrade = grade;
+          }
+        }
+        if (highestDiscordGrade) {
+          await fetch(`${API_BASE}/api/bot/update-grade`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY },
+            body: JSON.stringify({ discord_id: interaction.user.id, grade: highestDiscordGrade }),
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Erreur synchronisation du grade après liaison :', err);
+    }
+
     return interaction.reply({
       content: `✅ Ton Discord est maintenant lié au compte **${data.username}** !`,
       flags: MessageFlags.Ephemeral,

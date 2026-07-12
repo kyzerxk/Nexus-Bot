@@ -405,7 +405,37 @@ const setCommand = new SlashCommandBuilder()
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
   .addSubcommandGroup(group => group.setName('invitation').setDescription('Configure les messages de bienvenue')
     .addSubcommand(sub => sub.setName('salon').setDescription('Definit le salon des messages de bienvenue')
-      .addChannelOption(o => o.setName('salon').setDescription('Salon ou envoyer les messages de bienvenue').setRequired(true).addChannelTypes(ChannelType.GuildText))));
+      .addChannelOption(o => o.setName('salon').setDescription('Salon ou envoyer les messages de bienvenue').setRequired(true).addChannelTypes(ChannelType.GuildText))))
+  .addSubcommandGroup(group => group.setName('activity').setDescription('Configure les activités')
+    .addSubcommand(sub => sub.setName('salon').setDescription('Definit le salon des activités')
+      .addChannelOption(o => o.setName('salon').setDescription('Salon ou envoyer les activités').setRequired(true).addChannelTypes(ChannelType.GuildText))));
+
+const farmCommand = new SlashCommandBuilder()
+  .setName('farm')
+  .setDescription('Crée une activité de type Farm')
+  .addStringOption(o => o.setName('titre').setDescription("Titre de l'activité").setRequired(true))
+  .addStringOption(o => o.setName('date').setDescription('Date de l\'activité (AAAA-MM-JJ)').setRequired(true))
+  .addStringOption(o => o.setName('heure').setDescription('Heure de l\'activité (HH:MM)').setRequired(true))
+  .addStringOption(o => o.setName('description').setDescription("Description de l'activité").setRequired(false))
+  .addIntegerOption(o => o.setName('recompense').setDescription('Récompense en PP (Points de Participation)').setRequired(false));
+
+const pvpCommand = new SlashCommandBuilder()
+  .setName('pvp')
+  .setDescription('Crée une activité de type PvP')
+  .addStringOption(o => o.setName('titre').setDescription("Titre de l'activité").setRequired(true))
+  .addStringOption(o => o.setName('date').setDescription('Date de l\'activité (AAAA-MM-JJ)').setRequired(true))
+  .addStringOption(o => o.setName('heure').setDescription('Heure de l\'activité (HH:MM)').setRequired(true))
+  .addStringOption(o => o.setName('description').setDescription("Description de l'activité").setRequired(false))
+  .addIntegerOption(o => o.setName('recompense').setDescription('Récompense en PP (Points de Participation)').setRequired(false));
+
+const technologieCommand = new SlashCommandBuilder()
+  .setName('technologie')
+  .setDescription('Crée une activité de type technologie')
+  .addStringOption(o => o.setName('titre').setDescription("Titre de l'activité").setRequired(true))
+  .addStringOption(o => o.setName('date').setDescription('Date de l\'activité (AAAA-MM-JJ)').setRequired(true))
+  .addStringOption(o => o.setName('heure').setDescription('Heure de l\'activité (HH:MM)').setRequired(true))
+  .addStringOption(o => o.setName('description').setDescription("Description de l'activité").setRequired(false))
+  .addIntegerOption(o => o.setName('recompense').setDescription('Récompense en PP (Points de Participation)').setRequired(false));
 
 const leaveCommand = new SlashCommandBuilder()
   .setName('leave')
@@ -423,7 +453,8 @@ async function enregistrerCommandes() {
         setCommand.toJSON(), leaveCommand.toJSON(), adminCommand.toJSON(), vocalCommand.toJSON(),
         packCommand.toJSON(), commandeCommand.toJSON(), musiqueCommand.toJSON(),
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
-        ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON()
+        ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON(),
+        farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -598,6 +629,73 @@ client.on('interactionCreate', async (interaction) => {
     }
     setWelcomeChannel(interaction.guildId, channel.id);
     return interaction.reply({ content: `✅ Salon d'invitation defini sur ${channel}.`, flags: MessageFlags.Ephemeral });
+  }
+
+  if (group === 'activity' && subcommand === 'salon') {
+    const channel = interaction.options.getChannel('salon');
+    if (!channel || !channel.isTextBased()) {
+      return interaction.reply({ content: '❌ Choisis un salon texte valide.', flags: MessageFlags.Ephemeral });
+    }
+    setGuildConfig(interaction.guildId, { activity_channel_id: channel.id });
+    return interaction.reply({ content: `✅ Salon des activités defini sur ${channel}.`, flags: MessageFlags.Ephemeral });
+  }
+});
+
+// ── /farm, /pvp, /technologie ──────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  const cmd = interaction.commandName;
+  if (cmd !== 'farm' && cmd !== 'pvp' && cmd !== 'technologie') return;
+
+  if (!canManageQuotat(interaction.memberPermissions)) {
+    return interaction.reply({ content: '❌ Commande reservee aux admins/modos.', flags: MessageFlags.Ephemeral });
+  }
+
+  await interaction.deferReply({ ephemeral: true });
+
+  const titre = interaction.options.getString('titre');
+  const date = interaction.options.getString('date');
+  const heure = interaction.options.getString('heure');
+  const desc = interaction.options.getString('description') || '';
+  const recompense = interaction.options.getInteger('recompense') || 0;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return interaction.editReply({ content: '❌ Le format de la date doit être AAAA-MM-JJ (ex: 2026-07-15).' });
+  }
+
+  if (!/^\d{2}:\d{2}$/.test(heure)) {
+    return interaction.editReply({ content: '❌ Le format de l\'heure doit être HH:MM (ex: 18:00).' });
+  }
+
+  const API_BASE = process.env.NEXUS_API_URL || 'http://localhost:8080';
+  const BOT_API_KEY = process.env.BOT_API_KEY;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/bot/activities`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-bot-key': BOT_API_KEY
+      },
+      body: JSON.stringify({
+        event_date: date,
+        event_time: heure,
+        type: cmd === 'farm' ? 'Farm' : cmd === 'pvp' ? 'PvP' : 'technologie',
+        title: titre,
+        description: desc,
+        reward_pp: recompense
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      return interaction.editReply({ content: `❌ Erreur lors de la création : ${data.error || 'Erreur inconnue'}` });
+    }
+
+    return interaction.editReply({ content: `✅ Activité **${titre}** (${cmd}) créée avec succès !` });
+  } catch (err) {
+    console.error('Erreur creation activite via bot :', err);
+    return interaction.editReply({ content: '❌ Impossible de contacter le serveur de l\'application.' });
   }
 });
 
@@ -1095,6 +1193,78 @@ if (interaction.customId === 'quotat_ready') {
 
     setTimeout(() => channel.delete().catch(() => {}), 5000);
   }
+});
+
+// Serveur HTTP pour recevoir les notifications d'activité de l'application
+const http = require('http');
+
+function startNotificationServer(client) {
+  const server = http.createServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/activity') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', async () => {
+        try {
+          const key = req.headers['x-bot-key'];
+          if (key !== process.env.BOT_API_KEY) {
+            res.writeHead(401, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ error: 'Clé API invalide' }));
+          }
+
+          const activity = JSON.parse(body);
+          const { getGuildConfig } = require('./database');
+
+          for (const guild of client.guilds.cache.values()) {
+            const cfg = getGuildConfig(guild.id);
+            if (cfg && cfg.activity_channel_id) {
+              const channel = guild.channels.cache.get(cfg.activity_channel_id)
+                || await guild.channels.fetch(cfg.activity_channel_id).catch(() => null);
+
+              if (channel && channel.isTextBased()) {
+                const embed = new EmbedBuilder()
+                  .setTitle(`📅 Nouvelle activité : ${activity.title}`)
+                  .setDescription(activity.description || 'Aucune description fournie.')
+                  .addFields(
+                    { name: 'Type', value: activity.type, inline: true },
+                    { name: 'Date', value: activity.event_date, inline: true },
+                    { name: 'Heure', value: activity.event_time, inline: true },
+                    { name: 'Récompense', value: `${activity.reward_pp} PP`, inline: true }
+                  )
+                  .setColor(
+                    activity.type === 'Farm' ? 0x10b981 :
+                    activity.type === 'PvP' ? 0xef4444 :
+                    0x3b82f6
+                  )
+                  .setTimestamp();
+
+                await channel.send({ embeds: [embed] }).catch(err => {
+                  console.error(`Erreur envoi embed activité sur la guilde ${guild.name} :`, err);
+                });
+              }
+            }
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+        } catch (err) {
+          console.error('Erreur traitement notification activité :', err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Erreur interne du serveur' }));
+        }
+      });
+    } else {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Non trouvé' }));
+    }
+  });
+
+  server.listen(8081, () => {
+    console.log('🤖 Serveur de notification d\'activité démarré sur le port 8081');
+  });
+}
+
+client.once(Events.ClientReady, () => {
+  startNotificationServer(client);
 });
 
 client.login(TOKEN);

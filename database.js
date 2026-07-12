@@ -41,7 +41,8 @@ db.exec(`
     autorole_channel_id TEXT,
     raid_alert_channel_id TEXT,
     currency_name       TEXT DEFAULT 'Paladiums',
-    currency_emoji      TEXT DEFAULT '💰'
+    currency_emoji      TEXT DEFAULT '💰',
+    activity_channel_id TEXT
   );
 
   -- Avertissements de modération (remplace insulte-warnings.json
@@ -126,6 +127,12 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_join_events_guild_time ON join_events(guild_id, joined_at);
 `);
+
+try {
+  db.exec('ALTER TABLE guild_config ADD COLUMN activity_channel_id TEXT;');
+} catch (e) {
+  // Ignorer si la colonne existe déjà
+}
 
 /**
  * Récupère la config d'un serveur, en la créant si elle n'existe pas.

@@ -23,8 +23,10 @@ function getGradeRoleMap(guildId) {
 }
 
 /**
- * Site → Discord : applique le rôle Discord correspondant au grade de
- * chaque joueur lié, pour chaque serveur où le bot est présent.
+ * Site ⇄ Discord : Lit d'abord le rôle de grade Discord le plus élevé
+ * possédé par chaque joueur lié et le synchronise vers le site (source de vérité).
+ * Si aucun rôle de grade n'est possédé sur Discord, on applique le rôle correspondant
+ * à son grade du site.
  */
 async function syncRolesFromSite(client) {
   if (!BOT_API_KEY) {
@@ -51,13 +53,44 @@ async function syncRolesFromSite(client) {
     const mappedRoleIds = new Set(roleMap.values());
 
     for (const player of players) {
-      if (!player.discord_id || !player.grade) continue;
-      const desiredRoleId = roleMap.get(player.grade);
-      if (!desiredRoleId) continue; // grade sans rôle configuré
+      if (!player.discord_id) continue;
 
       const member = guild.members.cache.get(String(player.discord_id))
         || await guild.members.fetch(String(player.discord_id)).catch(() => null);
       if (!member) continue;
+
+      // 1. Déterminer le grade le plus élevé possédé par le membre sur Discord
+      const hasRoles = member.roles.cache;
+      let highestDiscordGrade = null;
+      for (const grade of GRADES) {
+        const roleId = roleMap.get(grade);
+        if (roleId && hasRoles.has(roleId)) {
+          highestDiscordGrade = grade;
+        }
+      }
+
+      let targetGrade = player.grade;
+
+      // 2. Si le membre a un grade sur Discord, il a priorité et met à jour le site
+      if (highestDiscordGrade) {
+        targetGrade = highestDiscordGrade;
+        if (player.grade !== highestDiscordGrade) {
+          try {
+            await fetch(`${API_BASE}/api/bot/update-grade`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY },
+              body: JSON.stringify({ discord_id: member.id, grade: highestDiscordGrade }),
+            });
+            console.log(`[grade-sync] Grade de ${player.username} synchronisé vers le site : ${highestDiscordGrade}`);
+          } catch (err) {
+            console.error('[grade-sync] Erreur update-grade site pendant la sync globale :', err.message);
+          }
+        }
+      }
+
+      // 3. Appliquer le rôle correspondant au grade cible sur Discord
+      const desiredRoleId = roleMap.get(targetGrade);
+      if (!desiredRoleId) continue;
 
       const heldMappedRoles = member.roles.cache.filter(r => mappedRoleIds.has(r.id));
       const alreadyCorrect = heldMappedRoles.size === 1 && heldMappedRoles.has(desiredRoleId);
@@ -116,4 +149,4 @@ async function syncGradeFromMember(oldMember, newMember) {
   }
 }
 
-module.exports = { syncRolesFromSite, syncGradeFromMember };
+module.exports = { syncRolesFromSite, syncGradeFromMember, getGradeRoleMap };
