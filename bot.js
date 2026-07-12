@@ -1210,8 +1210,15 @@ async function pollAndPostActivities(client) {
 
   let pending;
   try {
+    const botPrivateUrl = process.env.RAILWAY_PRIVATE_DOMAIN
+      ? `http://${process.env.RAILWAY_PRIVATE_DOMAIN}:${process.env.PORT || 8080}`
+      : `http://localhost:${process.env.PORT || 8081}`;
+
     const res = await fetch(`${API_BASE_BOT}/api/bot/activities/pending`, {
-      headers: { 'x-bot-key': BOT_API_KEY_POLL }
+      headers: { 
+        'x-bot-key': BOT_API_KEY_POLL,
+        'x-bot-url': botPrivateUrl
+      }
     });
     if (!res.ok) return;
     pending = await res.json();
