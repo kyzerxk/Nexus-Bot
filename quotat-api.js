@@ -33,4 +33,6 @@ module.exports = {
     callApi('GET', '/api/bot/quota/active'),
   getProfile: (discord_id) =>
     callApi('GET', `/api/bot/profile/${discord_id}`),
+  getLeaderboard: () =>
+    callApi('GET', '/api/bot/leaderboard'),
 };

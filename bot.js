@@ -43,6 +43,7 @@ const { ecoCommand, handleEcoCommand } = require('./economie');
 const { autoroleCommand, handleAutoroleCommand, handleAutoroleSelect } = require('./autorole');
 const { handleGuildMemberAdd } = require('./antiraid');
 const { profilCommand, handleProfilCommand } = require('./profil');
+const { classementCommand, handleClassementCommand, handleClassementButton } = require('./classement');
 
 const client = new Client({
   intents: [
@@ -457,7 +458,8 @@ async function enregistrerCommandes() {
         packCommand.toJSON(), commandeCommand.toJSON(), musiqueCommand.toJSON(),
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
         ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON(),
-        farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON(), profilCommand.toJSON()
+        farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON(), profilCommand.toJSON(),
+        classementCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -598,6 +600,11 @@ client.on('messageCreate', async (message) => {
 });
 // ── /link ────────────────────────────────────────────────────────────────────
 client.on('interactionCreate', async (interaction) => {
+  if (interaction.isButton()) {
+    const handled = await handleClassementButton(interaction);
+    if (handled) return;
+  }
+
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'link') return;
   await handleLinkCommand(interaction).catch(err => {
     console.error('Erreur /link :', err);
@@ -619,6 +626,15 @@ client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'profil') return;
   await handleProfilCommand(interaction).catch(err => {
     console.error('Erreur /profil :', err);
+    if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
+  });
+});
+
+// ── /classement ──────────────────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== 'classement') return;
+  await handleClassementCommand(interaction).catch(err => {
+    console.error('Erreur /classement :', err);
     if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
   });
 });
