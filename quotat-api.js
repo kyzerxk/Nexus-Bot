@@ -10,7 +10,12 @@ async function callApi(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Erreur API (${res.status})`);
+  if (!res.ok) {
+    const msg = data.error || `Erreur API (${res.status})`;
+    const err = new Error(msg);
+    err.apiError = msg; // message lisible
+    throw err;
+  }
   return data;
 }
 
