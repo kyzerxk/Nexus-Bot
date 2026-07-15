@@ -42,6 +42,7 @@ const { syncActivity } = require('./sync-activity');
 const { ecoCommand, handleEcoCommand } = require('./economie');
 const { autoroleCommand, handleAutoroleCommand, handleAutoroleSelect } = require('./autorole');
 const { handleGuildMemberAdd } = require('./antiraid');
+const { profilCommand, handleProfilCommand } = require('./profil');
 
 const client = new Client({
   intents: [
@@ -455,7 +456,7 @@ async function enregistrerCommandes() {
         packCommand.toJSON(), commandeCommand.toJSON(), musiqueCommand.toJSON(),
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
         ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON(),
-        farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON()
+        farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON(), profilCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -608,6 +609,15 @@ client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'grade-role') return;
   await handleGradeRoleCommand(interaction).catch(err => {
     console.error('Erreur /grade-role :', err);
+    if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
+  });
+});
+
+// ── /profil ──────────────────────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== 'profil') return;
+  await handleProfilCommand(interaction).catch(err => {
+    console.error('Erreur /profil :', err);
     if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
   });
 });

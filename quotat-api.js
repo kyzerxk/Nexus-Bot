@@ -31,4 +31,6 @@ module.exports = {
     callApi('POST', '/api/bot/quota/validate', { discord_id }),
   getActive: () =>
     callApi('GET', '/api/bot/quota/active'),
+  getProfile: (discord_id) =>
+    callApi('GET', `/api/bot/profile/${discord_id}`),
 };
