@@ -1312,7 +1312,7 @@ async function pollAndPostActivities(client) {
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`activity_signup_${activity.id}`)
-          .setLabel('✅ S\\'inscrire')
+          .setLabel("✅ S'inscrire")
           .setStyle(ButtonStyle.Success)
       );
 
