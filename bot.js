@@ -64,10 +64,11 @@ const TOKEN = process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
 const CHANNEL_ALERTES_ID = '1499791494465192109';
 const CHANNEL_BOUTONS_ID = '1499791158552039585';
-const QUOTAT_DATA_FILE = path.join(__dirname, 'quotats.json');
-const QUOTAT_SHOW_PANEL_FILE = path.join(__dirname, 'quotat-show-panel.json');
-const ABSENCE_DATA_FILE = path.join(__dirname, 'absences.json');
-const QUOTAT_HISTORY_FILE = path.join(__dirname, 'quotats-history.json');
+const DATA_DIR = fs.existsSync('/data') ? '/data' : __dirname;
+const QUOTAT_DATA_FILE = path.join(DATA_DIR, 'quotats.json');
+const QUOTAT_SHOW_PANEL_FILE = path.join(DATA_DIR, 'quotat-show-panel.json');
+const ABSENCE_DATA_FILE = path.join(DATA_DIR, 'absences.json');
+const QUOTAT_HISTORY_FILE = path.join(DATA_DIR, 'quotats-history.json');
 const QUOTAT_VISIBLE_ROLE_ID = '1499618825874964561';
 
 // ── Tickets ──────────────────────────────────────────────────────────────────

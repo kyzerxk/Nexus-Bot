@@ -23,7 +23,9 @@ const Database = require('better-sqlite3');
 // Sur Railway : montez un volume sur /data et ajoutez DB_PATH=/data/nexus.db
 // en variable d'environnement pour que les données persistent entre les déploiements.
 // En local, la DB reste dans le dossier du bot.
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'nexus.db');
+const fs = require('fs');
+const DATA_DIR = fs.existsSync('/data') ? '/data' : __dirname;
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'nexus.db');
 const db = new Database(DB_PATH);
 
 // WAL = meilleure tolérance aux écritures concurrentes (plusieurs

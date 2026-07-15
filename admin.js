@@ -8,7 +8,8 @@ const fs = require("fs");
 const path = require("path");
 
 // ─── Vocal time tracking ──────────────────────────────────────────────────────
-const VOCAL_DATA_FILE = path.join(__dirname, "vocal-time.json");
+const DATA_DIR = fs.existsSync('/data') ? '/data' : __dirname;
+const VOCAL_DATA_FILE = path.join(DATA_DIR, "vocal-time.json");
 
 function loadVocalData() {
   if (!fs.existsSync(VOCAL_DATA_FILE)) return {};
