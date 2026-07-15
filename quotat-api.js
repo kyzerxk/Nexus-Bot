@@ -35,4 +35,6 @@ module.exports = {
     callApi('GET', `/api/bot/profile/${discord_id}`),
   getLeaderboard: () =>
     callApi('GET', '/api/bot/leaderboard'),
+  signupActivity: (activityId, discordId) =>
+    callApi('POST', `/api/bot/activities/${activityId}/signup`, { discord_id: discordId }),
 };

@@ -603,6 +603,22 @@ client.on('interactionCreate', async (interaction) => {
   if (interaction.isButton()) {
     const handled = await handleClassementButton(interaction);
     if (handled) return;
+
+    if (interaction.customId.startsWith('activity_signup_')) {
+      await interaction.deferReply({ ephemeral: true });
+      const activityId = interaction.customId.replace('activity_signup_', '');
+      const quotatApi = require('./quotat-api');
+      try {
+        const res = await quotatApi.signupActivity(activityId, interaction.user.id);
+        if (res.error) {
+          return interaction.editReply(`❌ ${res.error}`);
+        }
+        return interaction.editReply('✅ Inscription validée avec succès !');
+      } catch (err) {
+        console.error('Erreur inscription activité :', err);
+        return interaction.editReply('❌ Une erreur est survenue lors de l\\'inscription.');
+      }
+    }
   }
 
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'link') return;
@@ -1293,9 +1309,17 @@ async function pollAndPostActivities(client) {
       const mention = '<@&1499618825874964561>';
       const registerLink = `${API_BASE_BOT}/activites.html`;
 
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`activity_signup_${activity.id}`)
+          .setLabel('✅ S\\'inscrire')
+          .setStyle(ButtonStyle.Success)
+      );
+
       await channel.send({
-        content: `${mention} 📢 Une nouvelle activité est disponible ! Inscris-toi ici : ${registerLink}`,
-        embeds: [embed]
+        content: `${mention} 📢 Une nouvelle activité est disponible !`,
+        embeds: [embed],
+        components: [row]
       }).catch(err => {
         console.error(`[activity-poll] Erreur envoi embed sur ${guild.name} :`, err.message);
       });
