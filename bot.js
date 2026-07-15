@@ -616,7 +616,7 @@ client.on('interactionCreate', async (interaction) => {
         return interaction.editReply('✅ Inscription validée avec succès !');
       } catch (err) {
         console.error('Erreur inscription activité :', err);
-        return interaction.editReply('❌ Une erreur est survenue lors de l\\'inscription.');
+        return interaction.editReply("❌ Une erreur est survenue lors de l'inscription.");
       }
     }
   }
