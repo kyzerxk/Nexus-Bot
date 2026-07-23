@@ -17,6 +17,8 @@ const {
 } = require('discord.js');
 const quotatApi = require('./quotat-api');
 const { getGuildConfig, setGuildConfig } = require('./database');
+const { syncPaladiumEvents } = require('./paladium-sync');
+
 
 // Les 5 types autorisés avec icônes et couleurs
 const EVENT_TYPES = {
@@ -85,7 +87,11 @@ const agendaCommand = new SlashCommandBuilder()
   .addSubcommand(sub => sub
     .setName('setchannel')
     .setDescription('Définir le salon des annonces automatiques d\'événements (Admin uniquement)')
-    .addChannelOption(o => o.setName('salon').setDescription('Salon d\'annonce').setRequired(true)));
+    .addChannelOption(o => o.setName('salon').setDescription('Salon d\'annonce').setRequired(true)))
+  .addSubcommand(sub => sub
+    .setName('sync')
+    .setDescription('Synchronise manuellement les événements depuis l\'API Paladium (Admin uniquement)'));
+
 
 async function handleAgendaCommand(interaction) {
   const sub = interaction.options.getSubcommand();
@@ -209,6 +215,37 @@ async function handleAgendaCommand(interaction) {
       content: `✅ Salon d'annonce automatique des événements défini sur ${channel}.`,
       flags: MessageFlags.Ephemeral
     });
+  }
+
+  // ── /agenda sync ─────────────────────────────────────────────────────────
+  if (sub === 'sync') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+      return interaction.reply({ content: '❌ Seuls les administrateurs peuvent forcer la synchronisation.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (!process.env.PALADIUM_API_KEY) {
+      return interaction.reply({
+        content: '⚠️ La variable d\'environnement `PALADIUM_API_KEY` n\'est pas configurée.\nCrée une clé API sur https://account.paladium.games/settings/developer/apps puis ajoute-la dans les variables d\'env Railway.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      const result = await syncPaladiumEvents();
+      const lines = [
+        `✅ Synchronisation terminée !`,
+        `• **${result.imported}** événement(s) importé(s)`,
+        `• **${result.skipped}** événement(s) déjà existant(s) (ignorés)`,
+      ];
+      if (result.errors.length > 0) {
+        lines.push(`⚠️ **${result.errors.length}** erreur(s) :\n${result.errors.slice(0, 5).map(e => `• ${e}`).join('\n')}`);
+      }
+      return interaction.editReply(lines.join('\n'));
+    } catch (err) {
+      console.error('Erreur /agenda sync :', err);
+      return interaction.editReply(`❌ Erreur lors de la synchronisation : ${err.message}`);
+    }
   }
 }
 
