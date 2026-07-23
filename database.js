@@ -139,6 +139,12 @@ try {
   // Ignorer si la colonne existe déjà
 }
 
+try {
+  db.exec('ALTER TABLE guild_config ADD COLUMN agenda_announce_channel_id TEXT;');
+} catch (e) {
+  // Ignorer si la colonne existe déjà
+}
+
 /**
  * Récupère la config d'un serveur, en la créant si elle n'existe pas.
  * Évite le pattern "if (!config[guildId]) config[guildId] = {}" qu'on
