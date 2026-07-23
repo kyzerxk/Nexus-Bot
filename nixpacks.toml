@@ -1,0 +1,10 @@
+# Réinstalle proprement tout node_modules à chaque build (pas de réutilisation
+# d'un ancien node_modules qui pourrait contenir des binaires compilés sur
+# une autre plateforme que Linux), puis reconstruit explicitement le module
+# natif better-sqlite3 pour être sûr qu'il matche l'environnement Railway.
+[phases.install]
+cmds = [
+  "rm -rf node_modules",
+  "npm install",
+  "npm rebuild better-sqlite3 --build-from-source || true"
+]

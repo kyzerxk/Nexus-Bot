@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.local
+*.log
+
+# Fichiers SQLite runtime (générés par le bot, pas à committer)
+nexus.db
+nexus.db-shm
+nexus.db-wal
