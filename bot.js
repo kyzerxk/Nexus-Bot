@@ -44,6 +44,7 @@ const { autoroleCommand, handleAutoroleCommand, handleAutoroleSelect } = require
 const { handleGuildMemberAdd } = require('./antiraid');
 const { profilCommand, handleProfilCommand } = require('./profil');
 const { classementCommand, handleClassementCommand, handleClassementButton } = require('./classement');
+const { agendaCommand, handleAgendaCommand, handleAgendaButton, checkAndSendH2Announcements } = require('./agenda');
 
 const client = new Client({
   intents: [
@@ -459,7 +460,7 @@ async function enregistrerCommandes() {
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
         ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON(),
         farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON(), profilCommand.toJSON(),
-        classementCommand.toJSON()
+        classementCommand.toJSON(), agendaCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -518,6 +519,12 @@ client.once(Events.ClientReady, async () => {
       }
     }
   }, 2 * 60_000);
+
+  // ── Annonces automatiques des événements Agenda (H-2) ────────────────────────
+  checkAndSendH2Announcements(client);
+  setInterval(() => {
+    checkAndSendH2Announcements(client);
+  }, 60_000);
 
   // Synchronise le temps vocal + nb de messages vers le site (classement Vocal/Messages)
   syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));
@@ -601,7 +608,10 @@ client.on('messageCreate', async (message) => {
 // ── /link ────────────────────────────────────────────────────────────────────
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isButton()) {
-    const handled = await handleClassementButton(interaction);
+    let handled = await handleClassementButton(interaction);
+    if (handled) return;
+
+    handled = await handleAgendaButton(interaction);
     if (handled) return;
 
     if (interaction.customId.startsWith('activity_signup_')) {
@@ -651,6 +661,15 @@ client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'classement') return;
   await handleClassementCommand(interaction).catch(err => {
     console.error('Erreur /classement :', err);
+    if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
+  });
+});
+
+// ── /agenda ──────────────────────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== 'agenda') return;
+  await handleAgendaCommand(interaction).catch(err => {
+    console.error('Erreur /agenda :', err);
     if (!interaction.replied) interaction.reply({ content: '❌ Une erreur est survenue.', ephemeral: true }).catch(() => {});
   });
 });

@@ -42,4 +42,18 @@ module.exports = {
     callApi('GET', '/api/bot/leaderboard'),
   signupActivity: (activityId, discordId) =>
     callApi('POST', `/api/bot/activities/${activityId}/signup`, { discord_id: discordId }),
+  toggleSignupActivity: (activityId, discordId) =>
+    callApi('POST', `/api/bot/activities/${activityId}/toggle-signup`, { discord_id: discordId }),
+  getAgenda: () =>
+    callApi('GET', '/api/bot/agenda'),
+  getAnnouncePendingActivities: () =>
+    callApi('GET', '/api/bot/activities/announce-pending'),
+  createActivity: (event_date, event_time, type, title, description, reward_pp) =>
+    callApi('POST', '/api/bot/activities', { event_date, event_time, type, title, description, reward_pp }),
+  updateActivity: (id, event_date, event_time, type, title, description, reward_pp) =>
+    callApi('PUT', `/api/bot/activities/${id}`, { event_date, event_time, type, title, description, reward_pp }),
+  deleteActivity: (id) =>
+    callApi('DELETE', `/api/bot/activities/${id}`),
+  markNotified: (id, discord_message_id, discord_channel_id) =>
+    callApi('POST', '/api/bot/activities/mark-notified', { id, discord_message_id, discord_channel_id }),
 };
