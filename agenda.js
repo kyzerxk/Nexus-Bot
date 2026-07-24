@@ -282,6 +282,9 @@ async function handleAgendaButton(interaction) {
   return true;
 }
 
+// Cache mémoire pour empêcher absolument tout envoi en doublon / spam
+const notifiedInMemory = new Set();
+
 // ── Service d'Annonce Automatique H-2 ────────────────────────────────────────
 async function checkAndSendH2Announcements(client) {
   try {
@@ -291,11 +294,23 @@ async function checkAndSendH2Announcements(client) {
     const now = new Date();
 
     for (const act of pending) {
+      if (notifiedInMemory.has(act.id)) continue;
+
       const eventDate = parseDateTime(act.event_date, act.event_time);
       const diffMs = eventDate.getTime() - now.getTime();
 
+      // Si l'événement est passé depuis plus de 30 min, on le marque notifié sans envoyer de message
+      if (diffMs < -30 * 60 * 1000) {
+        notifiedInMemory.add(act.id);
+        await quotatApi.markNotified(act.id, null, null).catch(() => {});
+        continue;
+      }
+
       // Si l'événement est dans moins de 2h10 (130 min) et pas encore passé depuis +30 min
       if (diffMs <= 130 * 60 * 1000 && diffMs >= -30 * 60 * 1000) {
+        // Ajouter au Set immédiatement pour bloquer tout spam même si l'API est lente
+        notifiedInMemory.add(act.id);
+
         // Envoi dans tous les serveurs où un salon d'annonce est configuré
         for (const [guildId, guild] of client.guilds.cache) {
           const cfg = getGuildConfig(guildId);
@@ -329,9 +344,7 @@ async function checkAndSendH2Announcements(client) {
           );
 
           const sentMsg = await channel.send({ embeds: [embed], components: [btn] }).catch(() => null);
-          if (sentMsg) {
-            await quotatApi.markNotified(act.id, sentMsg.id, channel.id);
-          }
+          await quotatApi.markNotified(act.id, sentMsg ? sentMsg.id : null, channel.id).catch(() => {});
         }
       }
     }
