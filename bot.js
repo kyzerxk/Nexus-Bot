@@ -1272,11 +1272,21 @@ if (interaction.customId === 'quotat_ready') {
 
 const postedActivitiesInMemory = new Set();
 
+// Types gérés par l'agenda (H-2), à NE PAS traiter dans le poll immédiat
+const AGENDA_TYPES = new Set(['Boss', 'KOTH', 'Totem', 'Egg Hunt', 'End']);
+
 async function pollAndPostActivities(client) {
+  const BOT_API_KEY_POLL = process.env.BOT_API_KEY;
+  const API_BASE_BOT = process.env.NEXUS_API_URL || 'http://localhost:8080';
+  if (!BOT_API_KEY_POLL) return;
+
   let pending;
   try {
-    const quotatApi = require('./quotat-api');
-    pending = await quotatApi.getAnnouncePendingActivities();
+    const res = await fetch(`${API_BASE_BOT}/api/bot/activities/pending`, {
+      headers: { 'x-bot-key': BOT_API_KEY_POLL }
+    });
+    if (!res.ok) return;
+    pending = await res.json();
   } catch (err) {
     return;
   }
@@ -1284,6 +1294,9 @@ async function pollAndPostActivities(client) {
   if (!pending || !Array.isArray(pending) || pending.length === 0) return;
 
   for (const activity of pending) {
+    // Les events agenda (Boss/KOTH/etc.) sont gérés par checkAndSendH2Announcements (H-2) — on les ignore ici
+    if (AGENDA_TYPES.has(activity.type)) continue;
+
     // Vérification mémoire stricte : ne JAMAIS poster deux fois la même activité
     if (postedActivitiesInMemory.has(activity.id)) continue;
     postedActivitiesInMemory.add(activity.id);
@@ -1303,12 +1316,7 @@ async function pollAndPostActivities(client) {
       const typeEmoji =
         activity.type === 'Farm' ? '🌾' :
         activity.type === 'PvP' ? '⚔️' :
-        activity.type === 'technologie' ? '⚙️' :
-        activity.type === 'Boss' ? '👹' :
-        activity.type === 'KOTH' ? '⚔️' :
-        activity.type === 'Totem' ? '🗿' :
-        activity.type === 'Egg Hunt' ? '🥚' :
-        activity.type === 'End' ? '🌌' : '📅';
+        activity.type === 'technologie' ? '⚙️' : '📅';
 
       const embed = new EmbedBuilder()
         .setTitle(`${typeEmoji} Nouvelle activité : ${activity.title}`)
@@ -1322,9 +1330,6 @@ async function pollAndPostActivities(client) {
         .setColor(
           activity.type === 'Farm' ? 0x10b981 :
           activity.type === 'PvP' ? 0xef4444 :
-          activity.type === 'Boss' ? 0x2ecc71 :
-          activity.type === 'KOTH' ? 0xf1c40f :
-          activity.type === 'Totem' ? 0x9b59b6 :
           0x3b82f6
         )
         .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
@@ -1337,12 +1342,11 @@ async function pollAndPostActivities(client) {
           .setStyle(ButtonStyle.Success)
       );
 
-      // SANS PING (PAS de mention de rôle, allowedMentions désactivées pour les tests)
       const sentMsg = await channel.send({
         content: `📢 Nouvelle activité disponible : **${activity.title}**`,
         embeds: [embed],
         components: [row],
-        allowedMentions: { parse: [] }
+        allowedMentions: { parse: [] } // Pas de ping
       }).catch(err => {
         console.error(`[activity-poll] Erreur envoi embed sur ${guild.name} :`, err.message);
         return null;
@@ -1354,9 +1358,12 @@ async function pollAndPostActivities(client) {
       }
     }
 
-    // Marquer comme notifié en base de données
-    const quotatApi = require('./quotat-api');
-    await quotatApi.markNotified(activity.id, sentMessageId, sentChannelId).catch(() => {});
+    // Marquer comme notifié en base de données (même si pas de salon configuré)
+    await fetch(`${API_BASE_BOT}/api/bot/activities/mark-notified`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY_POLL },
+      body: JSON.stringify({ id: activity.id, discord_message_id: sentMessageId, discord_channel_id: sentChannelId })
+    }).catch(() => {});
   }
 }
 
