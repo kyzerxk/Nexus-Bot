@@ -121,7 +121,10 @@ const agendaCommand = new SlashCommandBuilder()
     .addChannelOption(o => o.setName('salon').setDescription('Salon d\'annonce').setRequired(true)))
   .addSubcommand(sub => sub
     .setName('sync')
-    .setDescription('Synchronise manuellement les événements depuis l\'API Paladium (Admin uniquement)'));
+    .setDescription('Synchronise manuellement les événements depuis l\'API Paladium (Admin uniquement)'))
+  .addSubcommand(sub => sub
+    .setName('reset')
+    .setDescription('Réinitialise les annonces des events futurs (Admin — utile si le salon n\'était pas configuré)'));
 
 
 async function handleAgendaCommand(interaction) {
@@ -271,6 +274,26 @@ async function handleAgendaCommand(interaction) {
       return interaction.editReply(`❌ Erreur lors de la synchronisation : ${err.message}`);
     }
   }
+
+  // ── /agenda reset ─────────────────────────────────────────────────────────
+  if (sub === 'reset') {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+      return interaction.reply({ content: '❌ Seuls les administrateurs peuvent réinitialiser les annonces.', flags: MessageFlags.Ephemeral });
+    }
+
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    try {
+      // Réinitialise les flags pour tous les events futurs non encore rappelés
+      const result = await quotatApi.resetAgendaFlags();
+      // Vider les caches mémoire pour forcer une re-vérification immédiate
+      announcedInMemory.clear();
+      remindedInMemory.clear();
+      return interaction.editReply(`✅ Annonces réinitialisées ! Le bot va ré-annoncer les events à venir au prochain cycle (dans max 30 secondes).`);
+    } catch (err) {
+      console.error('Erreur /agenda reset :', err);
+      return interaction.editReply(`❌ Erreur lors de la réinitialisation : ${err.message}`);
+    }
+  }
 }
 
 // ── Gestion des Boutons d'Inscription ──────────────────────────────────────
@@ -336,26 +359,24 @@ async function sendAgendaEmbed(client, act, withPing) {
     .setTimestamp();
 
   if (withPing) {
-    // Rappel 1h avant avec mention
     embed
       .setTitle(`${typeCfg.icon} RAPPEL — ${act.title} dans 1 heure !`)
       .setDescription(`L'événement **${act.title}** commence dans moins d'une heure !`)
       .addFields(
-        { name: '📌 Type',          value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
-        { name: '📅 Date & Heure',  value: `<t:${timestampSec}:F>`,           inline: true },
-        { name: '⏳ Compte à rebours', value: `<t:${timestampSec}:R>`,         inline: true },
+        { name: '📌 Type',             value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
+        { name: '📅 Date & Heure',     value: `<t:${timestampSec}:F>`,           inline: true },
+        { name: '⏳ Compte à rebours', value: `<t:${timestampSec}:R>`,           inline: true },
       )
       .setFooter({ text: 'Clique ci-dessous pour t\'inscrire / te désinscrire !' });
   } else {
-    // Première annonce sans ping
     embed
       .setTitle(`${typeCfg.icon} Prochain événement : ${act.title}`)
       .setDescription(act.description || `L'événement **${act.title}** est planifié !`)
       .addFields(
-        { name: '📌 Type',          value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
-        { name: '📅 Date & Heure',  value: `<t:${timestampSec}:F>`,           inline: true },
+        { name: '📌 Type',         value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
+        { name: '📅 Date & Heure', value: `<t:${timestampSec}:F>`,           inline: true },
         { name: '⏳ Temps restant', value: `<t:${timestampSec}:R>`,           inline: true },
-        { name: '👥 Inscrits',      value: '_Aucun inscrit pour l\'instant_',  inline: false },
+        { name: '👥 Inscrits',     value: '_Aucun inscrit pour l\'instant_',  inline: false },
       )
       .setFooter({ text: 'Clique ci-dessous pour t\'inscrire / te désinscrire !' });
   }
@@ -367,6 +388,7 @@ async function sendAgendaEmbed(client, act, withPing) {
       .setStyle(ButtonStyle.Primary)
   );
 
+  let sentCount = 0;
   for (const [guildId] of client.guilds.cache) {
     const cfg       = getGuildConfig(guildId);
     const channelId = cfg.agenda_announce_channel_id;
@@ -375,13 +397,21 @@ async function sendAgendaEmbed(client, act, withPing) {
     const channel = await client.channels.fetch(channelId).catch(() => null);
     if (!channel) continue;
 
-    await channel.send({
+    const sent = await channel.send({
       content: withPing ? `${ROLE_MENTION} ⏰ Rappel — l'événement commence dans 1 heure !` : null,
       embeds: [embed],
       components: [btn],
       allowedMentions: withPing ? { roles: ['1499618825874964561'] } : { parse: [] }
-    }).catch(err => console.error(`[Agenda] Erreur envoi embed (guild ${guildId}) :`, err.message));
+    }).catch(err => {
+      console.error(`[Agenda] Erreur envoi embed (guild ${guildId}) :`, err.message);
+      return null;
+    });
+
+    if (sent) sentCount++;
   }
+
+  // Retourne true si au moins 1 message a été envoyé avec succès
+  return sentCount > 0;
 }
 
 // ── Système d'annonce séquentielle des events agenda ──────────────────────────
@@ -410,34 +440,44 @@ async function checkAndSendH2Announcements(client) {
     });
 
     if (!hasActiveEvent) {
-      // Trouver le prochain event non encore annoncé (dans les prochaines 24h)
       const nextToAnnounce = events.find(e => {
         if (e.agenda_announced || announcedInMemory.has(e.id)) return false;
         const diffMs = e.startDate.getTime() - now.getTime();
-        return diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000; // dans les 24 prochaines heures
+        return diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000;
       });
 
       if (nextToAnnounce) {
-        announcedInMemory.add(nextToAnnounce.id);
-        await sendAgendaEmbed(client, nextToAnnounce, false);
-        await quotatApi.markAgendaAnnounced(nextToAnnounce.id).catch(() => {});
-        console.log(`[Agenda] Annonce envoyée : ${nextToAnnounce.title} (${nextToAnnounce.event_date} ${nextToAnnounce.event_time})`);
+        announcedInMemory.add(nextToAnnounce.id); // bloquer doublon immédiatement
+        const sent = await sendAgendaEmbed(client, nextToAnnounce, false);
+        if (sent) {
+          // Marquer en DB UNIQUEMENT si le message a bien été envoyé
+          await quotatApi.markAgendaAnnounced(nextToAnnounce.id).catch(() => {});
+          console.log(`[Agenda] ✅ Annonce envoyée : ${nextToAnnounce.title} (${nextToAnnounce.event_date} ${nextToAnnounce.event_time})`);
+        } else {
+          // Pas de salon configuré → on retire du cache pour réessayer au prochain cycle
+          announcedInMemory.delete(nextToAnnounce.id);
+          console.warn(`[Agenda] ⚠️ Aucun salon configuré, annonce annulée pour : ${nextToAnnounce.title}`);
+        }
       }
     }
 
     // ─── Étape 2 : Rappel 1h avant (avec ping @role) ──────────────────────
     for (const act of events) {
-      if (!act.agenda_announced)          continue; // pas encore annoncé
-      if (act.agenda_reminded)            continue; // déjà rappelé
-      if (remindedInMemory.has(act.id))   continue; // déjà envoyé en mémoire
+      if (!act.agenda_announced)          continue;
+      if (act.agenda_reminded)            continue;
+      if (remindedInMemory.has(act.id))   continue;
 
       const diffMs = act.startDate.getTime() - now.getTime();
-      // Fenêtre de rappel : entre 70 et 50 minutes avant le début
       if (diffMs <= 70 * 60 * 1000 && diffMs >= 50 * 60 * 1000) {
         remindedInMemory.add(act.id);
-        await sendAgendaEmbed(client, act, true);
-        await quotatApi.markAgendaReminded(act.id).catch(() => {});
-        console.log(`[Agenda] Rappel envoyé : ${act.title} (${act.event_date} ${act.event_time})`);
+        const sent = await sendAgendaEmbed(client, act, true);
+        if (sent) {
+          await quotatApi.markAgendaReminded(act.id).catch(() => {});
+          console.log(`[Agenda] ✅ Rappel envoyé : ${act.title} (${act.event_date} ${act.event_time})`);
+        } else {
+          remindedInMemory.delete(act.id);
+          console.warn(`[Agenda] ⚠️ Aucun salon configuré, rappel annulé pour : ${act.title}`);
+        }
       }
     }
 

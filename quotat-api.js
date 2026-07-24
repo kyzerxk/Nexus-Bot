@@ -60,4 +60,6 @@ module.exports = {
     callApi('POST', '/api/bot/agenda/mark-announced', { id }),
   markAgendaReminded: (id) =>
     callApi('POST', '/api/bot/agenda/mark-reminded', { id }),
+  resetAgendaFlags: () =>
+    callApi('POST', '/api/bot/agenda/reset-flags', {}),
 };
