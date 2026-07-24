@@ -46,6 +46,7 @@ const { profilCommand, handleProfilCommand } = require('./profil');
 const { classementCommand, handleClassementCommand, handleClassementButton } = require('./classement');
 const { agendaCommand, handleAgendaCommand, handleAgendaButton, checkAndSendH2Announcements } = require('./agenda');
 const { syncPaladiumEvents } = require('./paladium-sync');
+const { setupAfkVoiceTracker } = require('./afk-voice');
 
 const client = new Client({
   intents: [
@@ -62,6 +63,7 @@ client.setMaxListeners(20);
 setupInvitation(client);
 setupLeave(client);
 setupVocalTracking(client);
+setupAfkVoiceTracker(client);
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
