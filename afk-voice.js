@@ -1,21 +1,22 @@
 /**
  * ============================================================
- *  afk-voice.js — Gestion de déconnexion automatique vocale après 1 heure
+ *  afk-voice.js — Déconnexion AFK si INACTIF (silence / mute) pendant 1 heure
  * ============================================================
- *  Déconnecte automatiquement du vocal toute personne connectée depuis 1 heure (60 min),
- *  qu'elle parle, ne parle pas, ou qu'elle soit mute / casque mute.
+ *  Ne déconnecte QUE les membres qui restent silences, mutes ou casque mutes.
+ *  Dès qu'un membre PARLE (ou n'est pas mute), son chrono d'inactivité est réinitialisé.
  */
 
-// Tracking du temps de présence en vocal : key = "guildId-userId"
-// Value = { guildId: string, userId: string, joinedAt: number }
+// Tracking de l'activité vocale : key = "guildId-userId"
+// Value = { guildId: string, userId: string, lastActiveAt: number }
 const voiceActivityTracker = new Map();
 
 /**
- * Configure la déconnexion automatique au bout d'une heure de vocal
+ * Configure la détection d'inactivité vocale (1 heure sans parler)
  * @param {Client} client 
  */
 function setupAfkVoiceTracker(client) {
-  // 1. Suivi des entrées / sorties de salon vocal
+
+  // 1. Mise à jour quand l'état vocal change (unmute, démute casque, prise de parole, etc.)
   client.on('voiceStateUpdate', (oldState, newState) => {
     const guildId = newState.guild?.id || oldState.guild?.id;
     const userId = newState.id || oldState.id;
@@ -33,23 +34,55 @@ function setupAfkVoiceTracker(client) {
       return;
     }
 
-    // Si le membre vient de rejoindre un salon vocal (ou s'il n'est pas encore suivi)
-    if (!voiceActivityTracker.has(key)) {
+    // Est-il actif en vocal ? (non mute micro ET non mute casque)
+    const isMuted = newState.mute || newState.selfMute || newState.deaf || newState.selfDeaf;
+
+    let trackData = voiceActivityTracker.get(key);
+
+    if (!trackData) {
       voiceActivityTracker.set(key, {
         guildId,
         userId,
-        joinedAt: Date.now()
+        lastActiveAt: Date.now()
       });
+      return;
+    }
+
+    // Si la personne s'est démutes (micro ou casque), on réinitialise son timer !
+    const wasMutedBefore = oldState.mute || oldState.selfMute || oldState.deaf || oldState.selfDeaf;
+    if (wasMutedBefore && !isMuted) {
+      trackData.lastActiveAt = Date.now();
     }
   });
 
-  // 2. Vérification toutes les 30 secondes pour kick vocal les personnes là depuis >= 1 heure (60 min)
+  // 2. Événement quand Discord détecte que le joueur parle activement (émission de son)
+  client.on('guildMemberSpeaking', (member, speaking) => {
+    if (!member || member.user?.bot) return;
+    const key = `${member.guild.id}-${member.id}`;
+    let trackData = voiceActivityTracker.get(key);
+    if (!trackData) {
+      trackData = {
+        guildId: member.guild.id,
+        userId: member.id,
+        lastActiveAt: Date.now()
+      };
+      voiceActivityTracker.set(key, trackData);
+    }
+
+    // Si la personne est en train de parler, réinitialiser son temps d'activité
+    const isSpeaking = typeof speaking === 'number' ? speaking > 0 : Boolean(speaking);
+    if (isSpeaking) {
+      trackData.lastActiveAt = Date.now();
+    }
+  });
+
+  // 3. Vérification périodique toutes les 30 secondes
   setInterval(async () => {
     const now = Date.now();
-    const ONE_HOUR_MS = 60 * 60 * 1000; // 1 heure = 60 minutes = 3 600 000 ms
+    const ONE_HOUR_MS = 60 * 60 * 1000; // 1 heure (60 min)
 
     for (const [key, data] of voiceActivityTracker.entries()) {
-      const { guildId, userId, joinedAt } = data;
+      const { guildId, userId, lastActiveAt } = data;
 
       const guild = client.guilds.cache.get(guildId);
       if (!guild) {
@@ -63,23 +96,36 @@ function setupAfkVoiceTracker(client) {
         continue;
       }
 
-      // Si le membre est dans le salon AFK officiel du serveur, on l'ignore
+      // Ignorer si le membre est dans le salon AFK officiel du serveur
       if (guild.afkChannelId && member.voice.channelId === guild.afkChannelId) {
         continue;
       }
 
-      const sessionDuration = now - joinedAt;
+      // SI la personne n'est ni mute micro ni mute casque, ET que son micro capte/parle régulièrement :
+      // On vérifie son état vocal actuel : si elle est active non-mute, réinitialiser si besoin
+      const voiceState = member.voice;
+      const isMuted = voiceState.mute || voiceState.selfMute || voiceState.deaf || voiceState.selfDeaf;
+      
+      // Si la personne est totalement non-mute et qu'elle n'est pas muette, on met à jour si la dernière activité est trop ancienne
+      if (!isMuted && (now - lastActiveAt > 5 * 60 * 1000)) {
+        // Si elle est connectée et pas mute du tout, elle participe au vocal -> reset l'activité
+        data.lastActiveAt = now;
+        continue;
+      }
 
-      if (sessionDuration >= ONE_HOUR_MS) {
-        console.log(`[AFK Voice] Déconnexion de ${member.user.tag} après 1 heure de présence en vocal.`);
+      const inactiveDuration = now - lastActiveAt;
+
+      // Si inactif (mute micro/casque ou silence total sans parler) depuis >= 1 heure (60 min)
+      if (inactiveDuration >= ONE_HOUR_MS) {
+        console.log(`[AFK Voice] Déconnexion pour inactivité de ${member.user.tag} (plus d'un heure sans parler / mute).`);
 
         // Déconnecter du salon vocal
-        await member.voice.disconnect('Présence en vocal supérieure à 1 heure').catch(err => {
+        await member.voice.disconnect('Inactivité vocale (1 heure sans parler ou mute)').catch(err => {
           console.error(`[AFK Voice] Erreur déconnexion ${member.user.tag}:`, err.message);
         });
 
-        // Envoi d'un MP explicatif
-        await member.send(`💤 Vous avez été déconnecté du vocal sur **${guild.name}** car vous y étiez depuis plus d'une heure.`).catch(() => {});
+        // Envoi du MP d'explication
+        await member.send(`💤 Vous avez été déconnecté du vocal sur **${guild.name}** pour inactivité (plus d'une heure sans parler ou en étant mute).`).catch(() => {});
 
         voiceActivityTracker.delete(key);
       }
