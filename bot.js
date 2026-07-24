@@ -1378,4 +1378,106 @@ client.once(Events.ClientReady, () => {
   }, 30_000);
 });
 
+// ═════════════════════════════════════════════════════════════════════════════
+// 🔑 SERVEUR HTTP INTERNE — Reset mot de passe via DM Discord
+// Le site Nexus appelle ce serveur pour demander l'envoi d'un lien de
+// réinitialisation en message privé Discord à un utilisateur.
+// ═════════════════════════════════════════════════════════════════════════════
+
+const http = require('http');
+const BOT_HTTP_PORT = parseInt(process.env.BOT_HTTP_PORT || '8081', 10);
+const BOT_API_KEY_HTTP = process.env.BOT_API_KEY;
+const NEXUS_API_BASE = process.env.NEXUS_API_URL || 'http://localhost:8080';
+
+function sendJsonResponse(res, statusCode, data) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+}
+
+const botHttpServer = http.createServer(async (req, res) => {
+  // Vérification de la clé API
+  const providedKey = req.headers['x-bot-key'];
+  if (!BOT_API_KEY_HTTP || providedKey !== BOT_API_KEY_HTTP) {
+    return sendJsonResponse(res, 401, { error: 'Clé API invalide' });
+  }
+
+  // Route POST /api/request-reset-password
+  if (req.method === 'POST' && req.url === '/api/request-reset-password') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const { username } = JSON.parse(body || '{}');
+        if (!username) {
+          return sendJsonResponse(res, 400, { error: 'username requis' });
+        }
+
+        // Demander au site de générer un token de reset
+        const siteRes = await fetch(`${NEXUS_API_BASE}/api/bot/generate-reset-token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY_HTTP },
+          body: JSON.stringify({ username }),
+        }).catch(err => {
+          console.error('[BOT RESET] Erreur appel site:', err.message);
+          return null;
+        });
+
+        if (!siteRes || !siteRes.ok) {
+          return sendJsonResponse(res, 502, { error: 'Impossible de contacter le site' });
+        }
+
+        const data = await siteRes.json();
+
+        if (!data.ok) {
+          if (data.reason === 'no_discord') {
+            console.warn(`[BOT RESET] ${data.username} n'a pas lié son compte Discord`);
+            return sendJsonResponse(res, 200, { ok: false, reason: 'no_discord' });
+          }
+          // Utilisateur introuvable → réponse générique
+          return sendJsonResponse(res, 200, { ok: false, reason: 'no_user' });
+        }
+
+        // Envoyer le DM Discord
+        try {
+          const discordUser = await client.users.fetch(data.discord_id);
+          await discordUser.send({
+            embeds: [{
+              title: '🔑 Réinitialisation de ton mot de passe Nexus',
+              description:
+                `Bonjour **${data.username}** !\n\n` +
+                `Tu as demandé la réinitialisation de ton mot de passe sur le site Nexus.\n\n` +
+                `➡️ **[Clique ici pour choisir un nouveau mot de passe](${data.reset_url})**\n\n` +
+                `⏳ Ce lien est valable **30 minutes**.\n\n` +
+                `> Si tu n'es pas à l'origine de cette demande, ignore simplement ce message. Ton mot de passe reste inchangé.`,
+              color: 0x7c5cff,
+              footer: { text: 'Nexus — Sécurité du compte' },
+              timestamp: new Date().toISOString(),
+            }],
+          });
+          console.log(`[BOT RESET] DM envoyé à ${data.username} (${data.discord_id})`);
+          return sendJsonResponse(res, 200, { ok: true });
+        } catch (dmErr) {
+          console.error(`[BOT RESET] Impossible d'envoyer le DM à ${data.discord_id}:`, dmErr.message);
+          return sendJsonResponse(res, 200, { ok: false, reason: 'dm_failed' });
+        }
+      } catch (parseErr) {
+        console.error('[BOT RESET] Erreur parsing body:', parseErr.message);
+        return sendJsonResponse(res, 400, { error: 'Body JSON invalide' });
+      }
+    });
+    return;
+  }
+
+  // Route de santé
+  if (req.method === 'GET' && req.url === '/health') {
+    return sendJsonResponse(res, 200, { ok: true, bot: client.user?.tag || 'starting' });
+  }
+
+  sendJsonResponse(res, 404, { error: 'Route inconnue' });
+});
+
+botHttpServer.listen(BOT_HTTP_PORT, () => {
+  console.log(`[BOT HTTP] Serveur interne démarré sur le port ${BOT_HTTP_PORT}`);
+});
+
 client.login(TOKEN);
