@@ -527,20 +527,16 @@ client.once(Events.ClientReady, async () => {
     checkAndSendH2Announcements(client);
   }, 60_000);
 
-  // ── Synchronisation automatique des événements avec l'API Paladium (toutes les heures) ──
-  if (process.env.PALADIUM_API_KEY) {
-    syncPaladiumEvents()
-      .then(res => console.log(`[Paladium Sync] Auto-sync terminée : ${res.imported} importé(s), ${res.skipped} ignoré(s)`))
-      .catch(err => console.error('[Paladium Sync] Erreur :', err.message));
+  // ── Synchronisation automatique des événements Agenda (API + Planning officiel) ──
+  syncPaladiumEvents()
+    .then(res => console.log(`[Agenda Sync] Auto-sync terminée : ${res.imported} importé(s), ${res.skipped} ignoré(s)`))
+    .catch(err => console.error('[Agenda Sync] Erreur :', err.message));
 
-    setInterval(() => {
-      syncPaladiumEvents()
-        .then(res => console.log(`[Paladium Sync] Auto-sync terminée : ${res.imported} importé(s), ${res.skipped} ignoré(s)`))
-        .catch(err => console.error('[Paladium Sync] Erreur :', err.message));
-    }, 60 * 60_000);
-  } else {
-    console.log('[Paladium Sync] PALADIUM_API_KEY non configurée. Auto-sync désactivée.');
-  }
+  setInterval(() => {
+    syncPaladiumEvents()
+      .then(res => console.log(`[Agenda Sync] Auto-sync terminée : ${res.imported} importé(s), ${res.skipped} ignoré(s)`))
+      .catch(err => console.error('[Agenda Sync] Erreur :', err.message));
+  }, 60 * 60_000);
 
   // Synchronise le temps vocal + nb de messages vers le site (classement Vocal/Messages)
   syncActivity().catch(err => console.error('Erreur sync activité (site) :', err));

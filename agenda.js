@@ -223,23 +223,16 @@ async function handleAgendaCommand(interaction) {
       return interaction.reply({ content: '❌ Seuls les administrateurs peuvent forcer la synchronisation.', flags: MessageFlags.Ephemeral });
     }
 
-    if (!process.env.PALADIUM_API_KEY) {
-      return interaction.reply({
-        content: '⚠️ La variable d\'environnement `PALADIUM_API_KEY` n\'est pas configurée.\nCrée une clé API sur https://account.paladium.games/settings/developer/apps puis ajoute-la dans les variables d\'env Railway.',
-        flags: MessageFlags.Ephemeral
-      });
-    }
-
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
       const result = await syncPaladiumEvents();
       const lines = [
-        `✅ Synchronisation terminée !`,
-        `• **${result.imported}** événement(s) importé(s)`,
+        `✅ Synchronisation & Génération terminées !`,
+        `• **${result.imported}** événement(s) ajouté(s)`,
         `• **${result.skipped}** événement(s) déjà existant(s) (ignorés)`,
       ];
       if (result.errors.length > 0) {
-        lines.push(`⚠️ **${result.errors.length}** erreur(s) :\n${result.errors.slice(0, 5).map(e => `• ${e}`).join('\n')}`);
+        lines.push(`⚠️ **${result.errors.length}** note(s) :\n${result.errors.slice(0, 5).map(e => `• ${e}`).join('\n')}`);
       }
       return interaction.editReply(lines.join('\n'));
     } catch (err) {
