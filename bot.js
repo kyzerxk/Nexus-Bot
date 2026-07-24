@@ -1270,41 +1270,26 @@ if (interaction.customId === 'quotat_ready') {
   }
 });
 
-// ── Polling des activités à poster sur Discord (toutes les 30 s) ─────────────
-// Le site et le bot tournent sur des services Railway séparés : localhost:8081
-// n'est pas accessible cross-service. Le bot poll donc directement l'API du site
-// pour récupérer les activités non encore notifiées (discord_notified = 0),
-// les poste sur Discord, puis les marque comme notifiées.
-
-const API_BASE_BOT = process.env.NEXUS_API_URL || 'http://localhost:8080';
-const BOT_API_KEY_POLL = process.env.BOT_API_KEY;
+const postedActivitiesInMemory = new Set();
 
 async function pollAndPostActivities(client) {
-  if (!BOT_API_KEY_POLL) return;
-
   let pending;
   try {
-    const botPrivateUrl = process.env.RAILWAY_PRIVATE_DOMAIN
-      ? `http://${process.env.RAILWAY_PRIVATE_DOMAIN}:${process.env.PORT || 8080}`
-      : `http://localhost:${process.env.PORT || 8081}`;
-
-    const res = await fetch(`${API_BASE_BOT}/api/bot/activities/pending`, {
-      headers: { 
-        'x-bot-key': BOT_API_KEY_POLL,
-        'x-bot-url': botPrivateUrl
-      }
-    });
-    if (!res.ok) return;
-    pending = await res.json();
+    const quotatApi = require('./quotat-api');
+    pending = await quotatApi.getAnnouncePendingActivities();
   } catch (err) {
-    console.error('[activity-poll] Erreur récupération activités pending :', err.message);
     return;
   }
 
-  if (!pending || pending.length === 0) return;
+  if (!pending || !Array.isArray(pending) || pending.length === 0) return;
 
   for (const activity of pending) {
-    let posted = false;
+    // Vérification mémoire stricte : ne JAMAIS poster deux fois la même activité
+    if (postedActivitiesInMemory.has(activity.id)) continue;
+    postedActivitiesInMemory.add(activity.id);
+
+    let sentMessageId = null;
+    let sentChannelId = null;
 
     for (const guild of client.guilds.cache.values()) {
       const cfg = getGuildConfig(guild.id);
@@ -1318,7 +1303,12 @@ async function pollAndPostActivities(client) {
       const typeEmoji =
         activity.type === 'Farm' ? '🌾' :
         activity.type === 'PvP' ? '⚔️' :
-        activity.type === 'technologie' ? '⚙️' : '📅';
+        activity.type === 'technologie' ? '⚙️' :
+        activity.type === 'Boss' ? '👹' :
+        activity.type === 'KOTH' ? '⚔️' :
+        activity.type === 'Totem' ? '🗿' :
+        activity.type === 'Egg Hunt' ? '🥚' :
+        activity.type === 'End' ? '🌌' : '📅';
 
       const embed = new EmbedBuilder()
         .setTitle(`${typeEmoji} Nouvelle activité : ${activity.title}`)
@@ -1332,13 +1322,13 @@ async function pollAndPostActivities(client) {
         .setColor(
           activity.type === 'Farm' ? 0x10b981 :
           activity.type === 'PvP' ? 0xef4444 :
+          activity.type === 'Boss' ? 0x2ecc71 :
+          activity.type === 'KOTH' ? 0xf1c40f :
+          activity.type === 'Totem' ? 0x9b59b6 :
           0x3b82f6
         )
         .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
         .setTimestamp();
-
-      const mention = '<@&1499618825874964561>';
-      const registerLink = `${API_BASE_BOT}/activites.html`;
 
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -1347,33 +1337,36 @@ async function pollAndPostActivities(client) {
           .setStyle(ButtonStyle.Success)
       );
 
-      await channel.send({
-        content: `${mention} 📢 Une nouvelle activité est disponible !`,
+      // SANS PING (PAS de mention de rôle, allowedMentions désactivées pour les tests)
+      const sentMsg = await channel.send({
+        content: `📢 Nouvelle activité disponible : **${activity.title}**`,
         embeds: [embed],
-        components: [row]
+        components: [row],
+        allowedMentions: { parse: [] }
       }).catch(err => {
         console.error(`[activity-poll] Erreur envoi embed sur ${guild.name} :`, err.message);
+        return null;
       });
-      posted = true;
+
+      if (sentMsg) {
+        sentMessageId = sentMsg.id;
+        sentChannelId = channel.id;
+      }
     }
 
-    if (posted) {
-      fetch(`${API_BASE_BOT}/api/bot/activities/mark-notified`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-bot-key': BOT_API_KEY_POLL },
-        body: JSON.stringify({ id: activity.id })
-      }).catch(err => console.error('[activity-poll] Erreur mark-notified :', err.message));
-    }
+    // Marquer comme notifié en base de données
+    const quotatApi = require('./quotat-api');
+    await quotatApi.markNotified(activity.id, sentMessageId, sentChannelId).catch(() => {});
   }
 }
 
 client.once(Events.ClientReady, () => {
-  // Première vérification immédiate au démarrage
+  // Première vérification au démarrage
   pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur initiale :', err.message));
-  // Puis toutes les 3 secondes (polling rapide)
+  // Puis toutes les 30 secondes
   setInterval(() => {
     pollAndPostActivities(client).catch(err => console.error('[activity-poll] Erreur poll :', err.message));
-  }, 3_000);
+  }, 30_000);
 });
 
 client.login(TOKEN);
