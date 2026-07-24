@@ -38,10 +38,41 @@ function getEventTypeConfig(typeStr) {
 }
 
 function parseDateTime(dateStr, timeStr) {
-  // dateStr: YYYY-MM-DD, timeStr: HH:MM
+  // Les heures en DB sont en heure de Paris (Europe/Paris = UTC+1 hiver, UTC+2 été).
+  // Le serveur Railway tourne en UTC → sans correction, "18:00" serait traité
+  // comme 18:00 UTC et Discord afficherait 20:00 heure de Paris.
+  //
+  // Solution : on crée d'abord un timestamp UTC "naïf", on mesure l'écart
+  // que Paris introduit pour cette date, puis on corrige.
   const [year, month, day] = dateStr.split('-').map(Number);
-  const [hours, minutes] = timeStr.split(':').map(Number);
-  return new Date(year, month - 1, day, hours, minutes);
+  const [hours, minutes] = (timeStr || '00:00').split(':').map(Number);
+
+  // 1. Timestamp naïf en traitant l'heure comme UTC
+  const naiveUTC = new Date(Date.UTC(year, month - 1, day, hours, minutes));
+
+  // 2. Que voit Paris pour ce timestamp UTC ?
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Paris',
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric',
+    hour12: false
+  }).formatToParts(naiveUTC).reduce((acc, p) => {
+    if (p.type !== 'literal') acc[p.type] = parseInt(p.value, 10);
+    return acc;
+  }, {});
+
+  // 3. Ce que Paris affiche, réinterprété comme UTC
+  const parisDisplayedAsUTC = new Date(Date.UTC(
+    parts.year, parts.month - 1, parts.day,
+    parts.hour === 24 ? 0 : parts.hour, // gérer minuit = 24
+    parts.minute
+  ));
+
+  // 4. Décalage : Paris est en avance sur UTC (ex. +2h en été → offset = -2h)
+  const offsetMs = naiveUTC.getTime() - parisDisplayedAsUTC.getTime();
+
+  // 5. Vrai timestamp UTC pour que Paris affiche l'heure souhaitée
+  return new Date(naiveUTC.getTime() + offsetMs);
 }
 
 function formatStatus(eventDate) {
