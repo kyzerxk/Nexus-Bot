@@ -1,23 +1,21 @@
 /**
  * ============================================================
- *  afk-voice.js — Gestion de déconnexion automatique d'inactivité vocale
+ *  afk-voice.js — Gestion de déconnexion automatique vocale après 1 heure
  * ============================================================
- *  Détecte les personnes dans les salons vocaux qui ne parlent pas.
- *  Si une personne ne parle pas pendant plus de 10 minutes (ou est mute / casque mute),
- *  elle est automatiquement déconnectée du vocal.
- *  Si elle parle pendant plus de 2 secondes, son chrono d'inactivité est réinitialisé.
+ *  Déconnecte automatiquement du vocal toute personne connectée depuis 1 heure (60 min),
+ *  qu'elle parle, ne parle pas, ou qu'elle soit mute / casque mute.
  */
 
-// Tracking des états vocaux des membres : key = "guildId-userId"
-// Value = { lastSpokeAt: number, joinedAt: number, mutedSince: number|null }
+// Tracking du temps de présence en vocal : key = "guildId-userId"
+// Value = { guildId: string, userId: string, joinedAt: number }
 const voiceActivityTracker = new Map();
 
 /**
- * Configure la détection d'activité vocale et le timer d'expulsion AFK
+ * Configure la déconnexion automatique au bout d'une heure de vocal
  * @param {Client} client 
  */
 function setupAfkVoiceTracker(client) {
-  // 1. Événement lorsqu'un membre rejoint / quitte / change d'état (mute, deaff, etc.)
+  // 1. Suivi des entrées / sorties de salon vocal
   client.on('voiceStateUpdate', (oldState, newState) => {
     const guildId = newState.guild?.id || oldState.guild?.id;
     const userId = newState.id || oldState.id;
@@ -26,93 +24,33 @@ function setupAfkVoiceTracker(client) {
     const key = `${guildId}-${userId}`;
     const member = newState.member || oldState.member;
 
-    // Si le membre est un bot, on l'ignore
+    // Ignorer les bots
     if (member?.user?.bot) return;
 
-    // Si le membre vient de quitter le vocal complètement
+    // Si le membre a quitté le vocal
     if (!newState.channelId) {
       voiceActivityTracker.delete(key);
       return;
     }
 
-    // Si le membre vient de rejoindre un salon vocal (n'y était pas avant)
-    if (!oldState.channelId && newState.channelId) {
+    // Si le membre vient de rejoindre un salon vocal (ou s'il n'est pas encore suivi)
+    if (!voiceActivityTracker.has(key)) {
       voiceActivityTracker.set(key, {
         guildId,
         userId,
-        lastSpokeAt: Date.now(),
         joinedAt: Date.now()
       });
-      return;
-    }
-
-    // Si le membre s'est auto-mute / s'est fait mute / s'est mis casque-mute
-    const isMutedNow = newState.mute || newState.selfMute || newState.deaf || newState.selfDeaf;
-    const wasMutedBefore = oldState.mute || oldState.selfMute || oldState.deaf || oldState.selfDeaf;
-
-    let trackData = voiceActivityTracker.get(key);
-    if (!trackData) {
-      trackData = {
-        guildId,
-        userId,
-        lastSpokeAt: Date.now(),
-        joinedAt: Date.now()
-      };
-      voiceActivityTracker.set(key, trackData);
-    }
-
-    // Si la personne vient d'activer le mute, on s'assure qu'elle ne parlera plus
-    if (isMutedNow && !wasMutedBefore) {
-      // Conserve son lastSpokeAt actuel
     }
   });
 
-  // 2. Événement lorsque Discord détecte qu'un utilisateur commence ou s'arrête de parler
-  // Note: nécessite GatewayIntentBits.GuildVoiceStates (et écoute sur 'speakingStateUpdate' si dispo)
-  client.on('guildMemberSpeaking', (member, speaking) => {
-    if (!member || member.user?.bot) return;
-    const key = `${member.guild.id}-${member.id}`;
-    let trackData = voiceActivityTracker.get(key);
-    if (!trackData) {
-      trackData = {
-        guildId: member.guild.id,
-        userId: member.id,
-        lastSpokeAt: Date.now(),
-        joinedAt: Date.now()
-      };
-      voiceActivityTracker.set(key, trackData);
-    }
-
-    // `speaking` est un bitfield (0 = s'arrête de parler, >0 = parle)
-    const isSpeaking = typeof speaking === 'number' ? speaking > 0 : Boolean(speaking);
-
-    if (isSpeaking) {
-      // Enregistre l'heure où il a commencé à parler
-      if (!trackData.speakingStartedAt) {
-        trackData.speakingStartedAt = Date.now();
-      }
-    } else {
-      // S'est arrêté de parler : vérifier la durée de la parole
-      if (trackData.speakingStartedAt) {
-        const speakDuration = Date.now() - trackData.speakingStartedAt;
-        // Exigence : il faut avoir parlé pendant au moins 2 secondes (2000 ms)
-        if (speakDuration >= 2000) {
-          trackData.lastSpokeAt = Date.now();
-        }
-        trackData.speakingStartedAt = null;
-      }
-    }
-  });
-
-  // 3. Intervalle régulier (toutes les 15 secondes) pour vérifier la durée d'inactivité
+  // 2. Vérification toutes les 30 secondes pour kick vocal les personnes là depuis >= 1 heure (60 min)
   setInterval(async () => {
     const now = Date.now();
-    const INACTIVITY_TIMEOUT = 10 * 60 * 1000; // 10 minutes = 600,000 ms
+    const ONE_HOUR_MS = 60 * 60 * 1000; // 1 heure = 60 minutes = 3 600 000 ms
 
     for (const [key, data] of voiceActivityTracker.entries()) {
-      const { guildId, userId, lastSpokeAt } = data;
+      const { guildId, userId, joinedAt } = data;
 
-      // Récupérer le serveur et le membre depuis le cache client
       const guild = client.guilds.cache.get(guildId);
       if (!guild) {
         voiceActivityTracker.delete(key);
@@ -130,25 +68,23 @@ function setupAfkVoiceTracker(client) {
         continue;
       }
 
-      // Calcul du temps d'inactivité sans parler (>= 2s)
-      const inactiveDuration = now - lastSpokeAt;
+      const sessionDuration = now - joinedAt;
 
-      if (inactiveDuration >= INACTIVITY_TIMEOUT) {
-        console.log(`[AFK Voice] Déconnexion de ${member.user.tag} (Inactif/Mute vocal depuis ${Math.round(inactiveDuration/60000)} min)`);
-        
-        // Déconnecter le membre du salon vocal
-        await member.voice.disconnect('Inactivité vocale (>10 min sans parler)').catch(err => {
-          console.error(`[AFK Voice] Impossible de déconnecter ${member.user.tag}:`, err.message);
+      if (sessionDuration >= ONE_HOUR_MS) {
+        console.log(`[AFK Voice] Déconnexion de ${member.user.tag} après 1 heure de présence en vocal.`);
+
+        // Déconnecter du salon vocal
+        await member.voice.disconnect('Présence en vocal supérieure à 1 heure').catch(err => {
+          console.error(`[AFK Voice] Erreur déconnexion ${member.user.tag}:`, err.message);
         });
 
-        // Tenter de lui envoyer un message privé explicatif
-        await member.send(`💤 Vous avez été déconnecté du vocal sur **${guild.name}** pour inactivité (plus de 10 minutes sans parler).`).catch(() => {});
+        // Envoi d'un MP explicatif
+        await member.send(`💤 Vous avez été déconnecté du vocal sur **${guild.name}** car vous y étiez depuis plus d'une heure.`).catch(() => {});
 
-        // Nettoyer le tracker
         voiceActivityTracker.delete(key);
       }
     }
-  }, 15_000);
+  }, 30_000);
 }
 
 module.exports = {
