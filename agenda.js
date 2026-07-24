@@ -313,74 +313,136 @@ async function handleAgendaButton(interaction) {
   return true;
 }
 
-// Cache mémoire pour empêcher absolument tout envoi en doublon / spam
-const notifiedInMemory = new Set();
+// ── Caches mémoire anti-doublon
+const announcedInMemory = new Set();  // IDs des events dont l'annonce a été envoyée
+const remindedInMemory  = new Set();  // IDs des events dont le rappel a été envoyé
 
-// ── Service d'Annonce Automatique H-2 ────────────────────────────────────────
+const AGENDA_TYPES = new Set(['Boss', 'KOTH', 'Totem', 'Egg Hunt', 'End']);
+const ROLE_MENTION  = '<@&1499618825874964561>'; // Rôle à mentionner dans le rappel
+
+/**
+ * Construit et envoie l'embed d'annonce d'un event dans tous les serveurs configurés.
+ * @param {Client} client  - le client Discord
+ * @param {Object} act     - l'activité à annoncer
+ * @param {boolean} withPing - true = rappel avec mention @role, false = annonce sans ping
+ */
+async function sendAgendaEmbed(client, act, withPing) {
+  const eventDate       = parseDateTime(act.event_date, act.event_time);
+  const timestampSec    = Math.floor(eventDate.getTime() / 1000);
+  const typeCfg         = getEventTypeConfig(act.type);
+
+  const embed = new EmbedBuilder()
+    .setColor(typeCfg.color)
+    .setTimestamp();
+
+  if (withPing) {
+    // Rappel 1h avant avec mention
+    embed
+      .setTitle(`${typeCfg.icon} RAPPEL — ${act.title} dans 1 heure !`)
+      .setDescription(`L'événement **${act.title}** commence dans moins d'une heure !`)
+      .addFields(
+        { name: '📌 Type',          value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
+        { name: '📅 Date & Heure',  value: `<t:${timestampSec}:F>`,           inline: true },
+        { name: '⏳ Compte à rebours', value: `<t:${timestampSec}:R>`,         inline: true },
+      )
+      .setFooter({ text: 'Clique ci-dessous pour t\'inscrire / te désinscrire !' });
+  } else {
+    // Première annonce sans ping
+    embed
+      .setTitle(`${typeCfg.icon} Prochain événement : ${act.title}`)
+      .setDescription(act.description || `L'événement **${act.title}** est planifié !`)
+      .addFields(
+        { name: '📌 Type',          value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
+        { name: '📅 Date & Heure',  value: `<t:${timestampSec}:F>`,           inline: true },
+        { name: '⏳ Temps restant', value: `<t:${timestampSec}:R>`,           inline: true },
+        { name: '👥 Inscrits',      value: '_Aucun inscrit pour l\'instant_',  inline: false },
+      )
+      .setFooter({ text: 'Clique ci-dessous pour t\'inscrire / te désinscrire !' });
+  }
+
+  const btn = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`agenda_signup_${act.id}`)
+      .setLabel('✋ S\'inscrire / Se désinscrire')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  for (const [guildId] of client.guilds.cache) {
+    const cfg       = getGuildConfig(guildId);
+    const channelId = cfg.agenda_announce_channel_id;
+    if (!channelId) continue;
+
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel) continue;
+
+    await channel.send({
+      content: withPing ? `${ROLE_MENTION} ⏰ Rappel — l'événement commence dans 1 heure !` : null,
+      embeds: [embed],
+      components: [btn],
+      allowedMentions: withPing ? { roles: ['1499618825874964561'] } : { parse: [] }
+    }).catch(err => console.error(`[Agenda] Erreur envoi embed (guild ${guildId}) :`, err.message));
+  }
+}
+
+// ── Système d'annonce séquentielle des events agenda ──────────────────────────
 async function checkAndSendH2Announcements(client) {
   try {
-    const pending = await quotatApi.getAnnouncePendingActivities();
-    if (!Array.isArray(pending) || pending.length === 0) return;
+    const now    = new Date();
+    const agenda = await quotatApi.getAgenda().catch(() => []);
+    if (!Array.isArray(agenda) || agenda.length === 0) return;
 
-    const now = new Date();
+    // Filtrer les events agenda, triés par date/heure croissante
+    const events = agenda
+      .filter(e => AGENDA_TYPES.has(e.type))
+      .map(e => ({
+        ...e,
+        startDate: parseDateTime(e.event_date, e.event_time),
+      }))
+      .sort((a, b) => a.startDate - b.startDate);
 
-    for (const act of pending) {
-      if (notifiedInMemory.has(act.id)) continue;
+    // ─── Étape 1 : Première annonce (sans ping) ────────────────────────────
+    // Règle : on n'annonce le prochain event QUE si aucun autre event n'est
+    //         actuellement "en cours" (annoncé mais pas encore terminé).
+    const hasActiveEvent = events.some(e => {
+      if (!e.agenda_announced) return false;
+      const diffMs = now - e.startDate.getTime();
+      return diffMs < 60 * 60 * 1000; // pas encore terminé (on considère 1h de durée)
+    });
 
-      const eventDate = parseDateTime(act.event_date, act.event_time);
-      const diffMs = eventDate.getTime() - now.getTime();
+    if (!hasActiveEvent) {
+      // Trouver le prochain event non encore annoncé (dans les prochaines 24h)
+      const nextToAnnounce = events.find(e => {
+        if (e.agenda_announced || announcedInMemory.has(e.id)) return false;
+        const diffMs = e.startDate.getTime() - now.getTime();
+        return diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000; // dans les 24 prochaines heures
+      });
 
-      // Si l'événement est passé depuis plus de 30 min, on le marque notifié sans envoyer de message
-      if (diffMs < -30 * 60 * 1000) {
-        notifiedInMemory.add(act.id);
-        await quotatApi.markNotified(act.id, null, null).catch(() => {});
-        continue;
-      }
-
-      // Si l'événement est dans moins de 2h10 (130 min) et pas encore passé depuis +30 min
-      if (diffMs <= 130 * 60 * 1000 && diffMs >= -30 * 60 * 1000) {
-        // Ajouter au Set immédiatement pour bloquer tout spam même si l'API est lente
-        notifiedInMemory.add(act.id);
-
-        // Envoi dans tous les serveurs où un salon d'annonce est configuré
-        for (const [guildId, guild] of client.guilds.cache) {
-          const cfg = getGuildConfig(guildId);
-          const channelId = cfg.agenda_announce_channel_id;
-          if (!channelId) continue;
-
-          const channel = await client.channels.fetch(channelId).catch(() => null);
-          if (!channel) continue;
-
-          const typeCfg = getEventTypeConfig(act.type);
-          const timestampSeconds = Math.floor(eventDate.getTime() / 1000);
-
-          const embed = new EmbedBuilder()
-            .setTitle(`${typeCfg.icon} ANNONCE : ${act.title}`)
-            .setColor(typeCfg.color)
-            .setDescription(act.description || `L'événement **${act.title}** commence bientôt !`)
-            .addFields(
-              { name: '📌 Type', value: `${typeCfg.icon} ${typeCfg.label}`, inline: true },
-              { name: '📅 Date & Heure', value: `<t:${timestampSeconds}:F>`, inline: true },
-              { name: '⏳ Temps restant', value: `<t:${timestampSeconds}:R>`, inline: true },
-              { name: '👥 Inscrits (0)', value: '_Aucun inscrit_', inline: false }
-            )
-            .setFooter({ text: 'Clique ci-dessous pour t\'inscrire / te désinscrire !' })
-            .setTimestamp();
-
-          const btn = new ActionRowBuilder().addComponents(
-            new ButtonBuilder()
-              .setCustomId(`agenda_signup_${act.id}`)
-              .setLabel('✋ S\'inscrire / Se désinscrire')
-              .setStyle(ButtonStyle.Primary)
-          );
-
-          const sentMsg = await channel.send({ embeds: [embed], components: [btn] }).catch(() => null);
-          await quotatApi.markNotified(act.id, sentMsg ? sentMsg.id : null, channel.id).catch(() => {});
-        }
+      if (nextToAnnounce) {
+        announcedInMemory.add(nextToAnnounce.id);
+        await sendAgendaEmbed(client, nextToAnnounce, false);
+        await quotatApi.markAgendaAnnounced(nextToAnnounce.id).catch(() => {});
+        console.log(`[Agenda] Annonce envoyée : ${nextToAnnounce.title} (${nextToAnnounce.event_date} ${nextToAnnounce.event_time})`);
       }
     }
+
+    // ─── Étape 2 : Rappel 1h avant (avec ping @role) ──────────────────────
+    for (const act of events) {
+      if (!act.agenda_announced)          continue; // pas encore annoncé
+      if (act.agenda_reminded)            continue; // déjà rappelé
+      if (remindedInMemory.has(act.id))   continue; // déjà envoyé en mémoire
+
+      const diffMs = act.startDate.getTime() - now.getTime();
+      // Fenêtre de rappel : entre 70 et 50 minutes avant le début
+      if (diffMs <= 70 * 60 * 1000 && diffMs >= 50 * 60 * 1000) {
+        remindedInMemory.add(act.id);
+        await sendAgendaEmbed(client, act, true);
+        await quotatApi.markAgendaReminded(act.id).catch(() => {});
+        console.log(`[Agenda] Rappel envoyé : ${act.title} (${act.event_date} ${act.event_time})`);
+      }
+    }
+
   } catch (err) {
-    console.error('[Agenda Cron] Erreur vérification annonces H-2 :', err.message);
+    console.error('[Agenda Cron] Erreur :', err.message);
   }
 }
 

@@ -56,4 +56,8 @@ module.exports = {
     callApi('DELETE', `/api/bot/activities/${id}`),
   markNotified: (id, discord_message_id, discord_channel_id) =>
     callApi('POST', '/api/bot/activities/mark-notified', { id, discord_message_id, discord_channel_id }),
+  markAgendaAnnounced: (id) =>
+    callApi('POST', '/api/bot/agenda/mark-announced', { id }),
+  markAgendaReminded: (id) =>
+    callApi('POST', '/api/bot/agenda/mark-reminded', { id }),
 };
