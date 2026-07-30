@@ -76,7 +76,7 @@ async function handleConfigCommand(interaction) {
         { name: 'Alerte anti-raid', value: fmt(cfg.raid_alert_channel_id), inline: true },
         { name: 'Monnaie', value: `${cfg.currency_emoji} ${cfg.currency_name}`, inline: true },
       )
-      .setColor(0x5865f2)
+      .setColor(0xC1121F)
       .setTimestamp();
 
     return interaction.reply({ embeds: [embed], ephemeral: true });

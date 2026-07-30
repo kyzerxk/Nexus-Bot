@@ -138,7 +138,7 @@ async function handleSpamMessage(message) {
       .setTitle('🚨 Spam détecté !')
       .setDescription(pickRandom(SPAM_MESSAGES)(message.author.toString()) + `\n\n🔇 **Rendu muet à l'écrit pour 5 minutes.**`)
       .setColor(pickRandom(SPAM_COLORS))
-      .setFooter({ text: 'Nexus Bot — anti-spam' })
+      .setFooter({ text: 'Anarchy — anti-spam' })
       .setTimestamp();
 
     await message.channel.send({

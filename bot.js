@@ -176,7 +176,7 @@ function buildQuotatSummary(quotat) {
     : '_Aucun absent confirme._';
 
   return new EmbedBuilder()
-    .setTitle('Nexus Bot-Quotas • Résumé final')
+    .setTitle('Anarchy — Quotas • Résumé final')
     .setDescription(
       `**✅ Quota fait :**\n${formatNames(groups.claimed, '_Personne valide._')}\n\n` +
       `**⌛ Présents / quota prêt :**\n${formatNames(groups.ready, '_Personne en attente._')}\n\n` +
@@ -228,13 +228,13 @@ function buildQuotatEmbed(quotat) {
     : '_Personne n\'a encore valide son quota._';
 
   return new EmbedBuilder()
-    .setTitle('Nexus Bot-Quotas')
+    .setTitle('Anarchy — Quotas')
     .setDescription(
       `**Items demandes :**\n${itemLines}\n\n` +
       `**Membres avec le role quota :**\n${formatQuotatRoleMembers(quotat)}\n\n` +
       `**Joueurs qui ont fait leur quota :**\n${claimedLines}`
     )
-    .setColor(0x5865f2)
+    .setColor(0xC1121F)
     .setFooter({ text: 'Clique sur le bouton quand ton quota est pret.' })
     .setTimestamp();
 }
@@ -268,14 +268,14 @@ function buildShowEmbed(data) {
   const lastRefresh = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   return new EmbedBuilder()
-    .setTitle(`📋 Nexus Bot-Quotas — Semaine n°${q.week_number}`)
+    .setTitle(`📋 Anarchy — Quotas — Semaine n°${q.week_number}`)
     .addFields(
       { name: '📅 Période', value: `Du **${q.week_start}** au **${q.week_end}**`, inline: false },
       { name: '📦 Items à fournir', value: itemLines, inline: false },
       { name: '⌛ Joueurs en attente de validation', value: pendingLines, inline: false },
       { name: '✅ Quotas validés', value: validatedLines, inline: false },
     )
-    .setColor(0x5865f2)
+    .setColor(0xC1121F)
     .setFooter({ text: `Actualisation automatique • Dernière mise à jour : ${lastRefresh}` })
     .setTimestamp();
 }
@@ -334,7 +334,7 @@ function buildAbsenceEmbed(data) {
     : '_Aucune absence confirmee._';
 
   return new EmbedBuilder()
-    .setTitle('Nexus Bot-Absences')
+    .setTitle('Anarchy — Absences')
     .setDescription(`**En attente :**\n${pendingLines}\n\n**Confirmees :**\n${confirmedLines}`)
     .setColor(0xfee75c)
     .setFooter({ text: `${pending.length} en attente - ${confirmed.length} confirmee(s)` })
@@ -474,7 +474,7 @@ async function enregistrerCommandes() {
 
 // ── Ready ────────────────────────────────────────────────────────────────────
 client.once(Events.ClientReady, async () => {
-  console.log(`Nexus Bot connecte en tant que ${client.user.tag}`);
+  console.log(`Anarchy connecté en tant que ${client.user.tag}`);
   enregistrerCommandes();
 
   for (const [guildId, quotat] of Object.entries(quotats)) {
@@ -589,12 +589,12 @@ client.on('messageCreate', async (message) => {
     );
 
     const embed = new EmbedBuilder()
-      .setTitle('🐰 Nexus Bot — Panneau de contrôle')
+      .setTitle('🐰 Anarchy — Panneau de contrôle')
       .setDescription(
         '**🚨 ON SE FAIT PILLER !** → alerte @everyone dans #Logs-BC\n' +
         '**✅ Base en sécurité** → check-point calme dans #Logs-BC (sans mention)'
       )
-      .setColor(0x5865f2)
+      .setColor(0xC1121F)
       .setFooter({ text: 'Clique sur le bon bouton selon la situation !' });
 
     await message.channel.send({ embeds: [embed], components: [row] });
@@ -606,14 +606,14 @@ client.on('messageCreate', async (message) => {
     );
 
     const embed = new EmbedBuilder()
-      .setTitle('『 Recrutement Nexus 』')
+      .setTitle('『 Recrutement Anarchy 』')
       .setDescription(
-        'Si tu souhaites rejoindre la Nexus, tu es au bon endroit !\n' +
+        'Si tu souhaites rejoindre Anarchy, tu es au bon endroit !\n' +
         'Clique sur le bouton ci-dessous pour ouvrir un ticket et soumettre ta candidature.\n\n' +
-        "**Rappel :** Pour postuler dans la Nexus, un âge minimum de **17 ans** et une connaissance de base de **Paladium** sont requis.\n\n" +
+        "**Rappel :** Pour postuler dans Anarchy, un âge minimum de **17 ans** et une connaissance de base de **Paladium** sont requis.\n\n" +
         'Si une candidature est bâclée ou contient des questions sans réponse, le staff se réserve le droit de rejeter la candidature immédiatement.'
       )
-      .setColor(0x5865f2)
+      .setColor(0xC1121F)
       .setFooter({ text: 'Un seul ticket à la fois par personne.' });
 
     await message.channel.send({ embeds: [embed], components: [row] });
@@ -914,9 +914,9 @@ client.on('interactionCreate', async (interaction) => {
         ? data.claims.map((c, i) => `${i + 1}. **${c.username}** — ${c.status}`).join('\n')
         : '_Personne n\'a encore déclaré._';
       const embed = new EmbedBuilder()
-        .setTitle(`Nexus Bot-Quotas — n°${data.active_quota.week_number}`)
+        .setTitle(`Anarchy — Quotas — n°${data.active_quota.week_number}`)
         .setDescription(lines)
-        .setColor(0x5865f2)
+        .setColor(0xC1121F)
         .setTimestamp();
       return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     }
@@ -1200,7 +1200,7 @@ if (interaction.customId === 'quotat_ready') {
     const ticketEmbed = new EmbedBuilder()
       .setTitle(`🎫 Ticket de ${user.username}`)
       .setDescription(
-        `Bienvenue ${user} !\n\n『 Recrutement Nexus 』\nPour être recruté, il vous faut répondre aux questions suivantes :\n\n` +
+        `Bienvenue ${user} !\n\n『 Recrutement Anarchy 』\nPour être recruté, il vous faut répondre aux questions suivantes :\n\n` +
         `- Quel est ton pseudo in-game ?\n\n- Parle-nous un peu de toi, IRL et sur Paladium\n\n- As-tu déjà fait partie d'une faction ?\n\n` +
         `- Si oui, laquelle et pourquoi l'as-tu quittée ?\n\n- Tu te considères comme quel type de joueur sur Paladium ?\n\n` +
         `- Quels sont tes horaires de jeu ?\n\n- Possèdes-tu un grade ? Si oui, lequel ?\n\n` +
@@ -1208,7 +1208,7 @@ if (interaction.customId === 'quotat_ready') {
         `- Pourquoi as-tu choisi notre faction ?\n\n- Comment est-ce que tu l'as connue ?\n\n- Pourquoi on devrait te choisir toi et pas un autre ?\n\n` +
         `- Tu peux rajouter ici des informations sur toi, nous poser des questions...`
       )
-      .setColor(0x5865f2)
+      .setColor(0xC1121F)
       .setTimestamp()
       .setFooter({ text: `Ticket ouvert par ${user.username}` });
 
@@ -1334,7 +1334,7 @@ async function pollAndPostActivities(client) {
           activity.type === 'PvP' ? 0xef4444 :
           0x3b82f6
         )
-        .setFooter({ text: 'Inscris-toi sur le site Nexus !' })
+        .setFooter({ text: 'Inscris-toi sur le site Anarchy !' })
         .setTimestamp();
 
       const row = new ActionRowBuilder().addComponents(
@@ -1442,15 +1442,15 @@ const botHttpServer = http.createServer(async (req, res) => {
           const discordUser = await client.users.fetch(data.discord_id);
           await discordUser.send({
             embeds: [{
-              title: '🔑 Réinitialisation de ton mot de passe Nexus',
+              title: '🔑 Réinitialisation de ton mot de passe Anarchy',
               description:
                 `Bonjour **${data.username}** !\n\n` +
-                `Tu as demandé la réinitialisation de ton mot de passe sur le site Nexus.\n\n` +
+                `Tu as demandé la réinitialisation de ton mot de passe sur le site Anarchy.\n\n` +
                 `➡️ **[Clique ici pour choisir un nouveau mot de passe](${data.reset_url})**\n\n` +
                 `⏳ Ce lien est valable **30 minutes**.\n\n` +
                 `> Si tu n'es pas à l'origine de cette demande, ignore simplement ce message. Ton mot de passe reste inchangé.`,
               color: 0x7c5cff,
-              footer: { text: 'Nexus — Sécurité du compte' },
+              footer: { text: 'Anarchy — Sécurité du compte' },
               timestamp: new Date().toISOString(),
             }],
           });
@@ -1480,4 +1480,4 @@ botHttpServer.listen(BOT_HTTP_PORT, () => {
   console.log(`[BOT HTTP] Serveur interne démarré sur le port ${BOT_HTTP_PORT}`);
 });
 
-client.login(TOKEN);
+client.login(TOKEN);

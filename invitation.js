@@ -56,9 +56,9 @@ async function sendWelcomeMessage(member) {
     .setTitle('Ho ! Un nouveau membre !')
     .setDescription(
       `⚔️ Bienvenue dans l'equipe ${member} ⚔️\n\n` +
-      `Installe-toi bien, tu viens d'arriver chez **Nexus**.`
+      `Installe-toi bien, tu viens d'arriver chez **Anarchy**.`
     )
-    .setColor(0x7b2cff)
+    .setColor(0xC1121F)
     .setImage('attachment://nexus-welcome.png')
     .setFooter({ text: `Bienvenue sur ${member.guild.name}` })
     .setTimestamp();

@@ -445,7 +445,7 @@ async function handleInsulteMessage(message) {
       `**Compteur de rappel :** x${count}`
     )
     .setColor(pickRandom(warningColors))
-    .setFooter({ text: 'Nexus Bot garde le salon respirable.' })
+    .setFooter({ text: 'Anarchy garde le salon respirable.' })
     .setTimestamp();
 
   const warningMessage = await message.channel.send({

@@ -5,7 +5,7 @@ const BOT_API_KEY = process.env.BOT_API_KEY;
 
 const linkCommand = new SlashCommandBuilder()
   .setName('link')
-  .setDescription('Lie ton compte Discord à ton compte Nexus')
+  .setDescription('Lie ton compte Discord à ton compte Anarchy')
   .addStringOption(o => o.setName('code').setDescription('Code affiché sur le site (ex: A3F9K2)').setRequired(true));
 
 async function handleLinkCommand(interaction) {
@@ -55,7 +55,7 @@ async function handleLinkCommand(interaction) {
     });
   } catch (err) {
     console.error('Erreur /link :', err);
-    return interaction.reply({ content: '❌ Impossible de contacter le serveur Nexus.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: '❌ Impossible de contacter le serveur Anarchy.', flags: MessageFlags.Ephemeral });
   }
 }
 
