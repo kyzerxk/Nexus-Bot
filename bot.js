@@ -451,6 +451,12 @@ const leaveCommand = new SlashCommandBuilder()
   .addSubcommand(sub => sub.setName('salon').setDescription('Definit le salon des messages de depart')
     .addChannelOption(o => o.setName('salon').setDescription('Salon ou envoyer les messages de depart').setRequired(true).addChannelTypes(ChannelType.GuildText)));
 
+const resetCommand = new SlashCommandBuilder()
+  .setName('reset')
+  .setDescription('Réinitialise toutes les données Anarchy')
+  .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+  .addStringOption(o => o.setName('confirmation').setDescription('Écris CONFIRMER').setRequired(true));
+
 async function enregistrerCommandes() {
   const rest = new REST({ version: '10' }).setToken(TOKEN);
   try {
@@ -462,7 +468,7 @@ async function enregistrerCommandes() {
         configCommand.toJSON(), warnCommand.toJSON(), niveauCommand.toJSON(),
         ecoCommand.toJSON(), autoroleCommand.toJSON(), linkCommand.toJSON(), gradeRoleCommand.toJSON(),
         farmCommand.toJSON(), pvpCommand.toJSON(), technologieCommand.toJSON(), profilCommand.toJSON(),
-        classementCommand.toJSON(), agendaCommand.toJSON()
+        classementCommand.toJSON(), agendaCommand.toJSON(), resetCommand.toJSON()
       ],
     });
     console.log('✅ Toutes les commandes ont été enregistrées.');
@@ -793,6 +799,25 @@ client.on('interactionCreate', async (interaction) => {
 });
 
 // ── /admin ────────────────────────────────────────────────────────────────────
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || interaction.commandName !== 'reset') return;
+  if (interaction.options.getString('confirmation') !== 'CONFIRMER') {
+    return interaction.reply({ content: '❌ Écris exactement `CONFIRMER` pour exécuter le reset.', flags: MessageFlags.Ephemeral });
+  }
+  try {
+    const apiBase = process.env.NEXUS_API_URL || 'http://localhost:8080';
+    const res = await fetch(`${apiBase}/api/bot/admin/reset-all`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-bot-key': process.env.BOT_API_KEY },
+      body: JSON.stringify({ confirmation: 'CONFIRMER' }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return interaction.reply({ content: `❌ ${data.error || 'Reset impossible'}`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: '✅ Reset global Anarchy terminé.', flags: MessageFlags.Ephemeral });
+  } catch (error) {
+    return interaction.reply({ content: '❌ Impossible de contacter le site Anarchy.', flags: MessageFlags.Ephemeral });
+  }
+});
+
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand() || interaction.commandName !== 'admin') return;
   await handleAdminCommand(interaction).catch(err => {
