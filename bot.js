@@ -24,7 +24,6 @@ const { gradeRoleCommand, handleGradeRoleCommand } = require('./grade-role');
 const { syncRolesFromSite, syncGradeFromMember } = require('./grade-sync');
 const { calculerRessources, formatResultat, rechercherItem, CRAFTS } = require('./craftCalculator');
 const { trollCommand, handleTrollCommand } = require('./troll');
-const { handleInsulteMessage } = require('./insulte');
 const { setupInvitation, setWelcomeChannel } = require('./invitation');
 const { setupLeave, setLeaveChannel } = require('./leave');
 const { adminCommand, vocalCommand, handleAdminCommand, handleVocalCommand, setupVocalTracking } = require('./admin');
@@ -572,10 +571,9 @@ client.on('guildMemberAdd', (member) => {
   handleGuildMemberAdd(member).catch(err => console.error('Erreur anti-raid :', err));
 });
 
-// ── Messages (insulte, anti-spam, XP, panneaux !base / !ticket) ────────────
+// ── Messages (anti-spam, XP, panneaux !base / !ticket) ─────────────────────
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
-  if (await handleInsulteMessage(message)) return;
   if (await handleSpamMessage(message)) return;
 
   handleMessageXp(message).catch(err => console.error('Erreur XP message :', err));
