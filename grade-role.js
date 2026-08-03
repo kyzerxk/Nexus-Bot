@@ -1,13 +1,21 @@
 const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { db } = require('./database');
 
-// Doit rester identique à `validGrades` côté site (server-v2.js), dans
-// l'ordre croissant : le dernier de la liste est le grade le plus élevé.
-// ⚠️ "Staff" n'est PAS dans cette liste : ce grade n'est plus attribuable
-// via un rôle Discord, il s'obtient uniquement sur demande depuis le site
-// (validée par un admin). Le configurer ici via /grade-role serait sans
-// effet, car le site refuse ce grade sur la route de synchronisation bot.
-const GRADES = ['Stagiaire', 'Associé', 'Revendeur', 'Négociant', 'Manager', 'Régisseur', 'Directeur des opérations', 'Patriarche'];
+// Mapping : nom affiché dans le dropdown Discord → grade envoyé au site
+// Ordre croissant : le dernier est le grade le plus élevé.
+const GRADE_MAP = [
+  { discordName: 'Stagiaire',                siteGrade: 'Stagiaire' },
+  { discordName: 'Apprenti → Associé',       siteGrade: 'Associé' },
+  { discordName: 'Membre → Revendeur',       siteGrade: 'Revendeur' },
+  { discordName: 'Membre + → Négociant',     siteGrade: 'Négociant' },
+  { discordName: 'Commando → Manager',       siteGrade: 'Manager' },
+  { discordName: 'Élite → Régisseur',        siteGrade: 'Régisseur' },
+  { discordName: 'Sous Chef → Dir. Opé.',   siteGrade: 'Directeur des opérations' },
+  { discordName: 'Grand Maître → Patriarche', siteGrade: 'Patriarche' },
+];
+
+// Liste ordonnée des grades du site (utilisée par grade-sync.js)
+const GRADES = GRADE_MAP.map(g => g.siteGrade);
 
 const gradeRoleCommand = new SlashCommandBuilder()
   .setName('grade-role')
@@ -18,7 +26,7 @@ const gradeRoleCommand = new SlashCommandBuilder()
     .setDescription('Associe un grade du site à un rôle Discord')
     .addStringOption(o => {
       o.setName('grade').setDescription('Grade du site').setRequired(true);
-      GRADES.forEach(g => o.addChoices({ name: g, value: g }));
+      GRADE_MAP.forEach(g => o.addChoices({ name: g.discordName, value: g.siteGrade }));
       return o;
     })
     .addRoleOption(o => o.setName('role').setDescription('Rôle Discord correspondant').setRequired(true)))
