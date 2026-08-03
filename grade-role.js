@@ -7,7 +7,7 @@ const { db } = require('./database');
 // via un rôle Discord, il s'obtient uniquement sur demande depuis le site
 // (validée par un admin). Le configurer ici via /grade-role serait sans
 // effet, car le site refuse ce grade sur la route de synchronisation bot.
-const GRADES = ['Apprenti', 'Membre', 'Membre +', 'Commando', 'Élite', 'Sous Chef', 'Grand Maître'];
+const GRADES = ['Stagiaire', 'Associé', 'Revendeur', 'Négociant', 'Manager', 'Régisseur', 'Directeur des opérations', 'Patriarche'];
 
 const gradeRoleCommand = new SlashCommandBuilder()
   .setName('grade-role')
