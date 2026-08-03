@@ -1496,6 +1496,44 @@ const botHttpServer = http.createServer(async (req, res) => {
     return sendJsonResponse(res, 200, { ok: true, bot: client.user?.tag || 'starting' });
   }
 
+  // Route POST /api/notify-dm — le site pousse une notif à envoyer en DM
+  if (req.method === 'POST' && req.url === '/api/notify-dm') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const { discord_id, title, message, icon = '🔔', link = null } = JSON.parse(body || '{}');
+        if (!discord_id || !title) {
+          return sendJsonResponse(res, 400, { error: 'discord_id et title requis' });
+        }
+
+        try {
+          const discordUser = await client.users.fetch(String(discord_id));
+          const descLines = [message || ''];
+          if (link) descLines.push(`\n➡️ **[Voir sur le site](${NEXUS_API_BASE.replace('/api','').replace('https://nexus-app-production-6fea.up.railway.app', 'https://nexus-app-production-6fea.up.railway.app')}${link})**`);
+
+          await discordUser.send({
+            embeds: [{
+              title: `${icon} ${title}`,
+              description: descLines.join(''),
+              color: 0x7c5cff,
+              footer: { text: 'Anarchy — Notifications' },
+              timestamp: new Date().toISOString(),
+            }],
+          });
+          console.log(`[BOT DM] Notif envoyée à discord_id=${discord_id} : ${title}`);
+          return sendJsonResponse(res, 200, { ok: true });
+        } catch (dmErr) {
+          console.warn(`[BOT DM] Impossible d'envoyer DM à ${discord_id}: ${dmErr.message}`);
+          return sendJsonResponse(res, 200, { ok: false, reason: 'dm_failed' });
+        }
+      } catch (parseErr) {
+        return sendJsonResponse(res, 400, { error: 'Body JSON invalide' });
+      }
+    });
+    return;
+  }
+
   sendJsonResponse(res, 404, { error: 'Route inconnue' });
 });
 
