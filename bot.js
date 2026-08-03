@@ -1408,7 +1408,7 @@ client.once(Events.ClientReady, () => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 const http = require('http');
-const BOT_HTTP_PORT = parseInt(process.env.BOT_HTTP_PORT || '8081', 10);
+const BOT_HTTP_PORT = parseInt(process.env.PORT || process.env.BOT_HTTP_PORT || '8081', 10);
 const BOT_API_KEY_HTTP = process.env.BOT_API_KEY;
 const NEXUS_API_BASE = process.env.NEXUS_API_URL || 'http://localhost:8080';
 
