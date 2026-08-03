@@ -341,7 +341,7 @@ const announcedInMemory = new Set();  // IDs des events dont l'annonce a été e
 const remindedInMemory  = new Set();  // IDs des events dont le rappel a été envoyé
 
 const AGENDA_TYPES = new Set(['Boss', 'KOTH', 'Totem', 'Egg Hunt', 'End']);
-const ROLE_MENTION  = '<@&1499618825874964561>'; // Rôle à mentionner dans le rappel
+const ROLE_MENTION  = '<@&1337260471736074351>'; // Rôle à mentionner dans le rappel
 
 /**
  * Construit et envoie l'embed d'annonce d'un event dans tous les serveurs configurés.

@@ -73,7 +73,7 @@ const QUOTAT_DATA_FILE = path.join(DATA_DIR, 'quotats.json');
 const QUOTAT_SHOW_PANEL_FILE = path.join(DATA_DIR, 'quotat-show-panel.json');
 const ABSENCE_DATA_FILE = path.join(DATA_DIR, 'absences.json');
 const QUOTAT_HISTORY_FILE = path.join(DATA_DIR, 'quotats-history.json');
-const QUOTAT_VISIBLE_ROLE_ID = '1499618825874964561';
+const QUOTAT_VISIBLE_ROLE_ID = '1337260471736074351';
 
 // ── Tickets ──────────────────────────────────────────────────────────────────
 const TICKET_CATEGORY_ID = '1520901414497550376';
